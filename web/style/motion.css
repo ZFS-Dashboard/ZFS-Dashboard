@@ -30,3 +30,7 @@
 .fx-slide-right { animation: fx-slide-right 0.2s ease-out both; }
 /* height 0 → auto + fade (collapsible sections) */
 .fx-expand { animation: fx-expand 0.25s ease-out both; overflow: hidden; }
+
+/* Notifications log row: opacity 0 / y -8 -> 1 / 0, 0.18s (delay set inline) */
+@keyframes fx-notifications-row { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+.fx-notifications-row { animation: fx-notifications-row 0.18s ease-out both; }
