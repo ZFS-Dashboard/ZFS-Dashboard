@@ -14,24 +14,9 @@ use wasm_bindgen::JsCast;
 
 // ── Pure helpers (unit tested) ───────────────────────────────────────────────
 
-/// JavaScript `Number.prototype.toFixed`: exact ties round away from zero
-/// (Rust's formatter rounds exact ties to even, e.g. `2.5` → `"2"`).
+/// JavaScript `Number.prototype.toFixed` (shared implementation).
 fn js_to_fixed(x: f64, decimals: usize) -> String {
-    if x.is_nan() {
-        return "NaN".into();
-    }
-    if x.is_infinite() {
-        return if x > 0.0 { "Infinity" } else { "-Infinity" }.into();
-    }
-    let p = 10f64.powi(decimals as i32);
-    let scaled = x.abs() * p;
-    // Only a value that is an exact binary tie (e.g. 2.5, 0.25) needs fixing.
-    if (scaled - scaled.trunc()) == 0.5 && scaled / p == x.abs() {
-        let r = scaled.trunc() + 1.0;
-        let sign = if x < 0.0 { "-" } else { "" };
-        return format!("{sign}{:.decimals$}", r / p);
-    }
-    format!("{x:.decimals$}")
+    crate::format::to_fixed(x, decimals)
 }
 
 /// en-US `Number.prototype.toLocaleString()` (grouping, max. 3 fraction
@@ -490,7 +475,7 @@ mod tests {
         assert_eq!(js_to_fixed(-2.5, 0), "-3");
         assert_eq!(js_to_fixed(0.125, 2), "0.13");
         assert_eq!(js_to_fixed(1.005, 2), "1.00"); // binary 1.00499…
-        assert_eq!(js_to_fixed(1.45, 1), "1.5"); // binary 1.4500000000000000177…
+        assert_eq!(js_to_fixed(1.45, 1), "1.4"); // binary 1.44999999999999995559… (node agrees)
         assert_eq!(js_to_fixed(f64::NAN, 1), "NaN");
     }
 

@@ -230,24 +230,10 @@ fn set_stored_registry_selections(sel: &Selections) {
     }
 }
 
-/// `api.switchModuleVersion(id, version, wasmUrl || undefined)`: the shared
-/// `api::switch_module_version` always sends `wasm_url`, so the omitted case
-/// is issued directly with the generic request helper.
+/// `api.switchModuleVersion(id, version, wasmUrl || undefined)`.
 async fn switch_version(id: &str, version: &str, wasm_url: &str) -> api::ApiResult<Value> {
-    if !wasm_url.is_empty() {
-        return api::switch_module_version(id, version, wasm_url).await;
-    }
-    let r = api::request::<Value>(
-        &format!(
-            "/modules/{}/switch-version",
-            crate::format::encode_uri_component(id)
-        ),
-        "POST",
-        Some(json!({ "version": version })),
-    )
-    .await?;
-    clear_module_cache();
-    Ok(r)
+    let url = (!wasm_url.is_empty()).then_some(wasm_url);
+    api::switch_module_version(id, version, url).await
 }
 
 /// All page state (Copy handles) so async handlers can share it.

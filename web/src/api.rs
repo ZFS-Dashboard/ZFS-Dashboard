@@ -745,12 +745,17 @@ pub async fn push_module_metrics(id: &str, metrics: Value) -> ApiResult<Value> {
     )
     .await
 }
-pub async fn switch_module_version(id: &str, version: &str, wasm_url: &str) -> ApiResult<Value> {
-    let r = post(
-        &format!("/modules/{}/switch-version", enc(id)),
-        Some(json!({"version": version, "wasm_url": wasm_url})),
-    )
-    .await?;
+/// `wasm_url` is omitted from the JSON when `None` (`undefined` in the old client).
+pub async fn switch_module_version(
+    id: &str,
+    version: &str,
+    wasm_url: Option<&str>,
+) -> ApiResult<Value> {
+    let mut body = json!({"version": version});
+    if let Some(u) = wasm_url {
+        body["wasm_url"] = json!(u);
+    }
+    let r = post(&format!("/modules/{}/switch-version", enc(id)), Some(body)).await?;
     crate::module_cache::clear_module_cache();
     Ok(r)
 }

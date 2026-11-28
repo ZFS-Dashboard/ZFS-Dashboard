@@ -15,7 +15,7 @@ const SPEED_UNITS: [&str; 9] = [
 /// Equivalent of JavaScript's `parseFloat(x.toFixed(decimals))` rendered back
 /// to a string: rounds to `decimals` places and strips trailing zeros.
 pub fn fixed_trim(x: f64, decimals: usize) -> String {
-    let s = format!("{x:.decimals$}");
+    let s = to_fixed(x, decimals);
     if s.contains('.') {
         let s = s.trim_end_matches('0').trim_end_matches('.');
         if s == "-0" {
@@ -29,11 +29,57 @@ pub fn fixed_trim(x: f64, decimals: usize) -> String {
 }
 
 /// JavaScript `Number.prototype.toFixed` (no trimming).
+///
+/// JavaScript rounds an exact tie away from zero ("pick the larger n"), while
+/// Rust's formatter rounds ties to even, so the rounding is done here on the
+/// exact decimal expansion of the double.
 pub fn to_fixed(x: f64, decimals: usize) -> String {
     if x.is_nan() {
         return "NaN".into();
     }
-    format!("{x:.decimals$}")
+    if !x.is_finite() || x.abs() >= 1e21 {
+        return crate::format::fmt_num(x);
+    }
+    // A double has at most 1074 fractional digits; 1100 is always exact.
+    let exact = format!("{:.1100}", x.abs());
+    let (int_part, frac) = exact.split_once('.').unwrap_or((&exact, ""));
+    let mut digits: Vec<u8> = int_part
+        .bytes()
+        .chain(frac.bytes().take(decimals))
+        .map(|b| b - b'0')
+        .collect();
+    let rest = &frac[decimals.min(frac.len())..];
+    let round_up = rest.as_bytes().first().is_some_and(|d| *d >= b'5');
+    if round_up {
+        let mut i = digits.len();
+        loop {
+            if i == 0 {
+                digits.insert(0, 1);
+                break;
+            }
+            i -= 1;
+            if digits[i] == 9 {
+                digits[i] = 0;
+            } else {
+                digits[i] += 1;
+                break;
+            }
+        }
+    }
+    let int_len = digits.len() - decimals;
+    let mut out: String = digits[..int_len]
+        .iter()
+        .map(|d| (d + b'0') as char)
+        .collect();
+    if decimals > 0 {
+        out.push('.');
+        out.extend(digits[int_len..].iter().map(|d| (d + b'0') as char));
+    }
+    // JavaScript: "If x < 0, then let s be "-"" (so -0.001 → "-0.00", -0 → "0").
+    if x < 0.0 {
+        out.insert(0, '-');
+    }
+    out
 }
 
 fn scaled(n: f64, decimals: usize, units: &[&str; 9]) -> String {
@@ -293,6 +339,21 @@ mod tests {
         assert_eq!(fixed_trim(1.005, 2), "1"); // binary repr 1.00499.. like JS
         assert_eq!(fixed_trim(12.0, 0), "12");
         assert_eq!(fixed_trim(-0.0001, 2), "0");
+    }
+
+    #[test]
+    fn to_fixed_rounds_ties_like_js() {
+        assert_eq!(to_fixed(2.5, 0), "3");
+        assert_eq!(to_fixed(0.125, 2), "0.13");
+        assert_eq!(to_fixed(1.005, 2), "1.00"); // 1.00499999… in binary
+        assert_eq!(to_fixed(9.995, 2), "9.99");
+        assert_eq!(to_fixed(99.5, 0), "100");
+        assert_eq!(to_fixed(-2.5, 0), "-3");
+        assert_eq!(to_fixed(-0.001, 2), "-0.00");
+        assert_eq!(to_fixed(-0.0, 2), "0.00");
+        assert_eq!(to_fixed(1.45, 1), "1.4");
+        assert_eq!(to_fixed(1234.5678, 1), "1234.6");
+        assert_eq!(fixed_trim(2.5, 0), "3");
     }
 
     #[test]
