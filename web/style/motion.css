@@ -37,3 +37,6 @@
 /* Login error line: y -4 → 0 + fade */
 @keyframes fx-login-err { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
 .fx-login-err { animation: fx-login-err 0.2s ease-out both; }
+/* Notifications log row: opacity 0 / y -8 -> 1 / 0, 0.18s (delay set inline) */
+@keyframes fx-notifications-row { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+.fx-notifications-row { animation: fx-notifications-row 0.18s ease-out both; }
