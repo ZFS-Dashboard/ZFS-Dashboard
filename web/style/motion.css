@@ -30,3 +30,10 @@
 .fx-slide-right { animation: fx-slide-right 0.2s ease-out both; }
 /* height 0 → auto + fade (collapsible sections) */
 .fx-expand { animation: fx-expand 0.25s ease-out both; overflow: hidden; }
+
+/* Login card: y 12 → 0 + fade, 0.4s easeOut */
+@keyframes fx-login-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+.fx-login-in { animation: fx-login-in 0.4s ease-out both; }
+/* Login error line: y -4 → 0 + fade */
+@keyframes fx-login-err { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+.fx-login-err { animation: fx-login-err 0.2s ease-out both; }
