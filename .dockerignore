@@ -1,0 +1,6 @@
+# Build outputs and local state never belong in the build context.
+**/target/
+web/dist/
+data/
+.git/
+.claude/

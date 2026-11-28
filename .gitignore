@@ -1,6 +1,6 @@
 data/redis/
 data/postgres/
-web/node_modules/
 web/dist/
 
 **/target/
+.claude/
