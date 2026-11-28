@@ -1,6 +1,6 @@
 use std::fs;
 use std::process::Command;
-use tracing::{info, warn, error};
+use tracing::{error, info, warn};
 
 /// Application data directory. Hardcoded to `/app`; the entrypoint migrates
 /// data from legacy paths automatically so no env var is needed.
@@ -22,7 +22,10 @@ pub async fn run_startup_zfs_mount() {
         Ok(out) => {
             let stderr = String::from_utf8_lossy(&out.stderr);
             // "already mounted" is normal when pool was mounted before container start
-            if stderr.lines().all(|l| l.contains("already mounted") || l.trim().is_empty()) {
+            if stderr
+                .lines()
+                .all(|l| l.contains("already mounted") || l.trim().is_empty())
+            {
                 info!("✅ ZFS: datasets already mounted");
             } else {
                 warn!("⚠️ ZFS mount -a: {}", stderr.trim());
@@ -33,10 +36,11 @@ pub async fn run_startup_zfs_mount() {
 }
 
 pub async fn run_startup_pool_imports() {
-    use crate::routes::pools::{load_import_configs, execute_pool_import};
+    use crate::routes::pools::{execute_pool_import, load_import_configs};
 
     let configs = load_import_configs();
-    let startup_configs: Vec<_> = configs.into_iter()
+    let startup_configs: Vec<_> = configs
+        .into_iter()
         .filter(|c| c.enabled && c.import_on_startup)
         .collect();
 
@@ -44,7 +48,10 @@ pub async fn run_startup_pool_imports() {
         return;
     }
 
-    info!("Running {} startup pool import(s)...", startup_configs.len());
+    info!(
+        "Running {} startup pool import(s)...",
+        startup_configs.len()
+    );
     for config in &startup_configs {
         info!("  → Importing pool '{}'...", config.name);
         match execute_pool_import(config).await {
@@ -114,7 +121,7 @@ pub async fn run_startup_checks() {
 
     // ─── System Access ──────────────────────────────────────────────────────────
     info!("--- System Resources ---");
-    
+
     // 1. Check Binaries
     let binaries = ["zfs", "zpool", "smartctl", "lsblk"];
     for bin in binaries {
@@ -132,14 +139,20 @@ pub async fn run_startup_checks() {
             Err(_) => {
                 // Try read only if RW fails
                 if fs::OpenOptions::new().read(true).open(zfs_dev).is_ok() {
-                    warn!("  ⚠️ Device access: {} is READ-ONLY. Management tasks might fail!", zfs_dev);
+                    warn!(
+                        "  ⚠️ Device access: {} is READ-ONLY. Management tasks might fail!",
+                        zfs_dev
+                    );
                 } else {
                     error!("  ❌ Device access: {} is NOT accessible.", zfs_dev);
                 }
             }
         }
     } else {
-        error!("  ❌ Device NOT found: {}. ZFS management will NOT work!", zfs_dev);
+        error!(
+            "  ❌ Device NOT found: {}. ZFS management will NOT work!",
+            zfs_dev
+        );
     }
 
     // 3. Check /proc entries
@@ -171,19 +184,19 @@ pub async fn run_startup_checks() {
     info!("--- Infrastructure Connectivity ---");
 
     // 5. Check Redis
-    let redis_url = std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
+    let redis_url =
+        std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
     match redis::Client::open(redis_url.as_str()) {
-        Ok(client) => {
-            match client.get_connection() {
-                Ok(_) => info!("  ✅ Redis: Connected successfully to {}", redis_url),
-                Err(e) => error!("  ❌ Redis: Could not connect to {} ({})", redis_url, e),
-            }
-        }
+        Ok(client) => match client.get_connection() {
+            Ok(_) => info!("  ✅ Redis: Connected successfully to {}", redis_url),
+            Err(e) => error!("  ❌ Redis: Could not connect to {} ({})", redis_url, e),
+        },
         Err(e) => error!("  ❌ Redis: Invalid URL {} ({})", redis_url, e),
     }
 
     // 6. Check PostgreSQL
-    let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| "postgres://zfs:zfs_secret@127.0.0.1:5432/zfs_metrics".to_string());
+    let db_url = std::env::var("DATABASE_URL")
+        .unwrap_or_else(|_| "postgres://zfs:zfs_secret@127.0.0.1:5432/zfs_metrics".to_string());
     match tokio_postgres::connect(&db_url, tokio_postgres::NoTls).await {
         Ok(_) => info!("  ✅ PostgreSQL: Connected successfully"),
         Err(e) => error!("  ❌ PostgreSQL: Could not connect ({})", e),

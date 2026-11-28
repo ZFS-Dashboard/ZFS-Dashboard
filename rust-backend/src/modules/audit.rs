@@ -22,13 +22,19 @@ pub async fn actor_from_headers(state: &AppState, headers: &HeaderMap) -> String
     };
 
     if let Ok(Some(_)) = pg
-        .query_opt("SELECT 1 FROM sessions WHERE token_hash = $1 AND expires_at > NOW()", &[&token_hash])
+        .query_opt(
+            "SELECT 1 FROM sessions WHERE token_hash = $1 AND expires_at > NOW()",
+            &[&token_hash],
+        )
         .await
     {
         return "admin".to_string();
     }
     if let Ok(Some(row)) = pg
-        .query_opt("SELECT name FROM api_keys WHERE key_hash = $1", &[&token_hash])
+        .query_opt(
+            "SELECT name FROM api_keys WHERE key_hash = $1",
+            &[&token_hash],
+        )
         .await
     {
         let name: String = row.get(0);
@@ -38,7 +44,13 @@ pub async fn actor_from_headers(state: &AppState, headers: &HeaderMap) -> String
 }
 
 /// Writes one audit log entry. Failures are logged, never fatal.
-pub async fn audit(state: &AppState, actor: &str, action: &str, module_id: Option<&str>, details: Value) {
+pub async fn audit(
+    state: &AppState,
+    actor: &str,
+    action: &str,
+    module_id: Option<&str>,
+    details: Value,
+) {
     let Some(pg) = state.pg.as_ref() else { return };
     if let Err(e) = pg
         .execute(

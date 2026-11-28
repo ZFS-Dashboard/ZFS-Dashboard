@@ -1,10 +1,10 @@
+use redis::aio::ConnectionManager;
+use std::collections::HashMap;
+use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::collections::HashMap;
 use std::time::Instant;
-use std::sync::atomic::AtomicU64;
 use tokio_postgres::Client;
-use redis::aio::ConnectionManager;
 
 pub type RateLimitMap = Arc<Mutex<HashMap<String, Vec<Instant>>>>;
 

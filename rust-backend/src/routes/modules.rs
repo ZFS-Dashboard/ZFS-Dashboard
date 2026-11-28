@@ -26,22 +26,37 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/modules/active", get(list_active))
         .route("/api/v1/modules/:id", axum::routing::delete(uninstall))
         .route("/api/v1/modules/:id/config", put(update_config))
-        .route("/api/v1/modules/:id/database", get(get_module_database).put(update_module_database))
-        .route("/api/v1/modules/:id/database/test", post(test_module_database))
+        .route(
+            "/api/v1/modules/:id/database",
+            get(get_module_database).put(update_module_database),
+        )
+        .route(
+            "/api/v1/modules/:id/database/test",
+            post(test_module_database),
+        )
         .route("/api/v1/modules/:id/enable", post(enable))
         .route("/api/v1/modules/:id/disable", post(disable))
         .route("/api/v1/modules/:id/run", post(trigger_run))
         .route("/api/v1/modules/:id/runs", get(run_history))
         .route("/api/v1/modules/:id/switch-version", post(switch_version))
-        .route("/api/v1/modules/:id/metrics", post(push_metrics).get(get_module_metrics))
-        .route("/api/v1/modules/:id/action/:action_key", post(trigger_action))
+        .route(
+            "/api/v1/modules/:id/metrics",
+            post(push_metrics).get(get_module_metrics),
+        )
+        .route(
+            "/api/v1/modules/:id/action/:action_key",
+            post(trigger_action),
+        )
         // Sideload payloads carry a base64 wasm artifact (up to 32 MiB raw).
         .layer(DefaultBodyLimit::max(48 * 1024 * 1024))
         .with_state(state)
 }
 
 fn db(state: &AppState) -> Result<&std::sync::Arc<tokio_postgres::Client>, ApiError> {
-    state.pg.as_ref().ok_or(ApiError::InternalError("database unavailable".into()))
+    state
+        .pg
+        .as_ref()
+        .ok_or(ApiError::InternalError("database unavailable".into()))
 }
 
 /// Persists a validated package: wasm to DB + disk, module + empty config to DB.
@@ -62,7 +77,10 @@ async fn register_module(
     // Write to disk (best-effort — DB is the primary store now)
     let wasm_path = registry::wasm_path(&package.manifest.id)
         .ok_or(ApiError::BadRequest("invalid module id".into()))?;
-    if tokio::fs::create_dir_all(registry::modules_dir()).await.is_ok() {
+    if tokio::fs::create_dir_all(registry::modules_dir())
+        .await
+        .is_ok()
+    {
         let _ = tokio::fs::write(&wasm_path, &package.wasm).await;
     }
 
@@ -137,8 +155,14 @@ async fn install_from_registry(
     register_module(&state, package, "registry", Some(&body.registry_url)).await?;
 
     let actor = actor_from_headers(&state, &headers).await;
-    audit(&state, &actor, "module_installed", Some(&module_id),
-          json!({ "version": version, "registry_url": body.registry_url })).await;
+    audit(
+        &state,
+        &actor,
+        "module_installed",
+        Some(&module_id),
+        json!({ "version": version, "registry_url": body.registry_url }),
+    )
+    .await;
 
     // Invalidate store cache so installed status updates
     super::module_store::invalidate_store_cache_pub(&state).await;
@@ -163,7 +187,9 @@ async fn sideload(
         .decode(body.wasm_base64.as_bytes())
         .map_err(|e| ApiError::BadRequest(format!("invalid wasm_base64: {e}")))?;
     if wasm.len() > MAX_WASM_BYTES {
-        return Err(ApiError::BadRequest(format!("wasm exceeds {MAX_WASM_BYTES} bytes")));
+        return Err(ApiError::BadRequest(format!(
+            "wasm exceeds {MAX_WASM_BYTES} bytes"
+        )));
     }
 
     let module_id = manifest.id.clone();
@@ -176,7 +202,14 @@ async fn sideload(
     register_module(&state, package, "sideload", None).await?;
 
     let actor = actor_from_headers(&state, &headers).await;
-    audit(&state, &actor, "module_sideloaded", Some(&module_id), json!({ "version": version })).await;
+    audit(
+        &state,
+        &actor,
+        "module_sideloaded",
+        Some(&module_id),
+        json!({ "version": version }),
+    )
+    .await;
     Ok(Json(json!({ "id": module_id, "version": version })))
 }
 
@@ -212,15 +245,22 @@ async fn list_active(State(state): State<AppState>) -> Result<Json<Value>, ApiEr
 
     // Generic metric auto-discovery for all modules from module_metrics table
     let metric_rows = pg
-        .query("SELECT DISTINCT module_id, metric_name FROM module_metrics", &[])
+        .query(
+            "SELECT DISTINCT module_id, metric_name FROM module_metrics",
+            &[],
+        )
         .await
         .unwrap_or_default();
 
-    let mut collected_metrics_by_mod: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    let mut collected_metrics_by_mod: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
     for r in metric_rows {
         let mod_id: String = r.get(0);
         let metric_name: String = r.get(1);
-        collected_metrics_by_mod.entry(mod_id).or_default().push(metric_name);
+        collected_metrics_by_mod
+            .entry(mod_id)
+            .or_default()
+            .push(metric_name);
     }
 
     let master_key = state.master_key;
@@ -324,8 +364,12 @@ async fn uninstall(
     let pg = db(&state)?;
 
     // Delete data that has no FK cascade (module_id is plain TEXT, not REFERENCES).
-    let _ = pg.execute("DELETE FROM module_metrics WHERE module_id = $1", &[&id]).await;
-    let _ = pg.execute("DELETE FROM module_audit_log WHERE module_id = $1", &[&id]).await;
+    let _ = pg
+        .execute("DELETE FROM module_metrics WHERE module_id = $1", &[&id])
+        .await;
+    let _ = pg
+        .execute("DELETE FROM module_audit_log WHERE module_id = $1", &[&id])
+        .await;
 
     // Remove stale widget placements from all custom tabs.
     // The layout column is a JSONB array of objects with a `module_id` field.
@@ -365,7 +409,10 @@ async fn uninstall(
     }
     // Drop the per-module database selection as well.
     let _ = pg
-        .execute("DELETE FROM app_settings WHERE key = $1", &[&module_db_key(&id)])
+        .execute(
+            "DELETE FROM app_settings WHERE key = $1",
+            &[&module_db_key(&id)],
+        )
         .await;
 
     let actor = actor_from_headers(&state, &headers).await;
@@ -428,18 +475,23 @@ async fn update_config(
     let secrets_blob = if body.secrets.is_empty() {
         row.get::<_, Option<Vec<u8>>>(1)
     } else {
-        let master_key = state
-            .master_key
-            .ok_or(ApiError::InternalError("secrets master key unavailable".into()))?;
+        let master_key = state.master_key.ok_or(ApiError::InternalError(
+            "secrets master key unavailable".into(),
+        ))?;
         let mut current = match row.get::<_, Option<Vec<u8>>>(1) {
-            Some(blob) => secrets::decrypt_secrets(&master_key, &blob)
-                .map_err(ApiError::InternalError)?,
+            Some(blob) => {
+                secrets::decrypt_secrets(&master_key, &blob).map_err(ApiError::InternalError)?
+            }
             None => HashMap::new(),
         };
         for (key, value) in body.secrets {
             match value {
-                Some(v) => { current.insert(key, v); }
-                None => { current.remove(&key); }
+                Some(v) => {
+                    current.insert(key, v);
+                }
+                None => {
+                    current.remove(&key);
+                }
             }
         }
         Some(secrets::encrypt_secrets(&master_key, &current).map_err(ApiError::InternalError)?)
@@ -455,31 +507,58 @@ async fn update_config(
     .map_err(|e| ApiError::InternalError(e.to_string()))?;
 
     let actor = actor_from_headers(&state, &headers).await;
-    audit(&state, &actor, "module_config_updated", Some(&id), json!({})).await;
+    audit(
+        &state,
+        &actor,
+        "module_config_updated",
+        Some(&id),
+        json!({}),
+    )
+    .await;
     Ok(Json(json!({ "ok": true })))
 }
 
-async fn set_enabled(state: &AppState, headers: &HeaderMap, id: &str, enabled: bool) -> Result<Json<Value>, ApiError> {
+async fn set_enabled(
+    state: &AppState,
+    headers: &HeaderMap,
+    id: &str,
+    enabled: bool,
+) -> Result<Json<Value>, ApiError> {
     mgmt_rate_limit(state, headers)?;
     let pg = db(state)?;
     let updated = pg
-        .execute("UPDATE modules SET enabled = $1 WHERE id = $2", &[&enabled, &id])
+        .execute(
+            "UPDATE modules SET enabled = $1 WHERE id = $2",
+            &[&enabled, &id],
+        )
         .await
         .map_err(|e| ApiError::InternalError(e.to_string()))?;
     if updated == 0 {
         return Err(ApiError::NotFound(format!("module {id:?} not installed")));
     }
     let actor = actor_from_headers(state, headers).await;
-    let action = if enabled { "module_enabled" } else { "module_disabled" };
+    let action = if enabled {
+        "module_enabled"
+    } else {
+        "module_disabled"
+    };
     audit(state, &actor, action, Some(id), json!({})).await;
     Ok(Json(json!({ "ok": true, "enabled": enabled })))
 }
 
-async fn enable(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+async fn enable(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
     set_enabled(&state, &headers, &id, true).await
 }
 
-async fn disable(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+async fn disable(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
     set_enabled(&state, &headers, &id, false).await
 }
 
@@ -492,12 +571,10 @@ async fn trigger_run(
     let actor = actor_from_headers(&state, &headers).await;
     audit(&state, &actor, "module_run_triggered", Some(&id), json!({})).await;
 
-    let (run_id, outcome) = execute_module(&state, &id, "manual")
-        .await
-        .map_err(|e| {
-            tracing::warn!("module {id}: run failed: {e}");
-            ApiError::BadRequest(e)
-        })?;
+    let (run_id, outcome) = execute_module(&state, &id, "manual").await.map_err(|e| {
+        tracing::warn!("module {id}: run failed: {e}");
+        ApiError::BadRequest(e)
+    })?;
     Ok(Json(json!({
         "run_id": run_id,
         "success": outcome.success,
@@ -565,7 +642,10 @@ async fn switch_version(
 
     // Verify module is installed
     let row = pg
-        .query_opt("SELECT manifest, registry_url FROM modules WHERE id = $1", &[&id])
+        .query_opt(
+            "SELECT manifest, registry_url FROM modules WHERE id = $1",
+            &[&id],
+        )
         .await
         .map_err(|e| ApiError::InternalError(e.to_string()))?
         .ok_or_else(|| ApiError::NotFound(format!("module {id:?} not installed")))?;
@@ -612,13 +692,18 @@ async fn switch_version(
                     } else {
                         wasm_url = reg_wasm;
                     }
-                    tracing::info!("switch_version: body.wasm_url was empty, using registry wasm_url: {}", wasm_url);
+                    tracing::info!(
+                        "switch_version: body.wasm_url was empty, using registry wasm_url: {}",
+                        wasm_url
+                    );
                 }
             }
         }
     }
     if wasm_url.is_empty() {
-        return Err(ApiError::BadRequest("no wasm_url provided and no registry fallback available".into()));
+        return Err(ApiError::BadRequest(
+            "no wasm_url provided and no registry fallback available".into(),
+        ));
     }
 
     // Download the new WASM using the shared fetch_capped helper.
@@ -636,7 +721,10 @@ async fn switch_version(
         .await
         .map_err(ApiError::BadRequest)?;
     if wasm.len() > MAX_WASM_BYTES {
-        return Err(ApiError::BadRequest(format!("wasm exceeds {} bytes", MAX_WASM_BYTES)));
+        return Err(ApiError::BadRequest(format!(
+            "wasm exceeds {} bytes",
+            MAX_WASM_BYTES
+        )));
     }
 
     // Validate the new component
@@ -649,15 +737,18 @@ async fn switch_version(
         .map_err(ApiError::BadRequest)?;
 
     // Write WASM to disk (best-effort) and DB (primary store)
-    let wasm_path = registry::wasm_path(&id)
-        .ok_or(ApiError::BadRequest("invalid module id".into()))?;
-    if tokio::fs::create_dir_all(registry::modules_dir()).await.is_ok() {
+    let wasm_path =
+        registry::wasm_path(&id).ok_or(ApiError::BadRequest("invalid module id".into()))?;
+    if tokio::fs::create_dir_all(registry::modules_dir())
+        .await
+        .is_ok()
+    {
         let _ = tokio::fs::write(&wasm_path, &wasm).await;
     }
 
     let wasm_sha256 = registry::sha256_hex(&wasm);
-    let manifest_json = serde_json::to_value(&manifest)
-        .map_err(|e| ApiError::InternalError(e.to_string()))?;
+    let manifest_json =
+        serde_json::to_value(&manifest).map_err(|e| ApiError::InternalError(e.to_string()))?;
     let wasm_bytes: &[u8] = &wasm;
 
     // Update DB — preserves config, secrets, run history
@@ -669,8 +760,14 @@ async fn switch_version(
     .map_err(|e| ApiError::InternalError(e.to_string()))?;
 
     let actor = actor_from_headers(&state, &headers).await;
-    audit(&state, &actor, "module_version_switched", Some(&id),
-          json!({ "version": body.version, "wasm_url": body.wasm_url })).await;
+    audit(
+        &state,
+        &actor,
+        "module_version_switched",
+        Some(&id),
+        json!({ "version": body.version, "wasm_url": body.wasm_url }),
+    )
+    .await;
 
     // Invalidate store cache so the updated version shows up immediately
     super::module_store::invalidate_store_cache_pub(&state).await;
@@ -786,7 +883,14 @@ async fn trigger_action(
 ) -> Result<Json<Value>, ApiError> {
     mgmt_rate_limit(&state, &headers)?;
     let actor = actor_from_headers(&state, &headers).await;
-    audit(&state, &actor, "module_action_triggered", Some(&id), json!({ "action": action_key })).await;
+    audit(
+        &state,
+        &actor,
+        "module_action_triggered",
+        Some(&id),
+        json!({ "action": action_key }),
+    )
+    .await;
 
     let trigger_name = format!("action:{action_key}");
     let (run_id, outcome) = execute_module(&state, &id, &trigger_name)
@@ -810,15 +914,22 @@ fn module_db_key(id: &str) -> String {
 }
 
 async fn read_module_db_raw(pg: &tokio_postgres::Client, id: &str) -> Value {
-    pg.query_opt("SELECT value FROM app_settings WHERE key = $1", &[&module_db_key(id)])
-        .await
-        .ok()
-        .flatten()
-        .map(|row| row.get::<_, Value>(0))
-        .unwrap_or_else(|| json!({}))
+    pg.query_opt(
+        "SELECT value FROM app_settings WHERE key = $1",
+        &[&module_db_key(id)],
+    )
+    .await
+    .ok()
+    .flatten()
+    .map(|row| row.get::<_, Value>(0))
+    .unwrap_or_else(|| json!({}))
 }
 
-async fn write_module_db_raw(pg: &tokio_postgres::Client, id: &str, value: &Value) -> Result<(), ApiError> {
+async fn write_module_db_raw(
+    pg: &tokio_postgres::Client,
+    id: &str,
+    value: &Value,
+) -> Result<(), ApiError> {
     pg.execute(
         "INSERT INTO app_settings(key, value, updated_at) VALUES($1, $2, NOW()) \
          ON CONFLICT (key) DO UPDATE SET value = $2, updated_at = NOW()",
@@ -830,7 +941,10 @@ async fn write_module_db_raw(pg: &tokio_postgres::Client, id: &str, value: &Valu
 }
 
 fn public_module_db(stored: &Value) -> Value {
-    let mode = stored.get("mode").and_then(|v| v.as_str()).unwrap_or("internal");
+    let mode = stored
+        .get("mode")
+        .and_then(|v| v.as_str())
+        .unwrap_or("internal");
     let ext = stored.get("external").cloned().unwrap_or_else(|| json!({}));
     let has_password = ext
         .get("password_enc")
@@ -894,7 +1008,9 @@ async fn update_module_database(
 ) -> Result<Json<Value>, ApiError> {
     mgmt_rate_limit(&state, &headers)?;
     if body.mode != "internal" && body.mode != "external" {
-        return Err(ApiError::BadRequest("'mode' must be 'internal' or 'external'".into()));
+        return Err(ApiError::BadRequest(
+            "'mode' must be 'internal' or 'external'".into(),
+        ));
     }
 
     let pg = db(&state)?;
@@ -906,13 +1022,17 @@ async fn update_module_database(
     }
 
     if body.mode == "external" {
-        let ext = body.external.as_ref()
+        let ext = body
+            .external
+            .as_ref()
             .ok_or_else(|| ApiError::BadRequest("'external' configuration is required".into()))?;
         let host = ext.host.as_deref().unwrap_or("").trim().to_string();
         let username = ext.username.as_deref().unwrap_or("").trim().to_string();
         let database = ext.database.as_deref().unwrap_or("").trim().to_string();
         if host.is_empty() || username.is_empty() || database.is_empty() {
-            return Err(ApiError::BadRequest("'host', 'username' and 'database' are required for an external database".into()));
+            return Err(ApiError::BadRequest(
+                "'host', 'username' and 'database' are required for an external database".into(),
+            ));
         }
         let port = ext.port.unwrap_or(5432);
 
@@ -923,8 +1043,9 @@ async fn update_module_database(
                 .map(|s| s.to_string()),
             Some(p) if p.is_empty() => None,
             Some(p) => {
-                let key = state.master_key
-                    .ok_or_else(|| ApiError::InternalError("secrets master key unavailable".into()))?;
+                let key = state.master_key.ok_or_else(|| {
+                    ApiError::InternalError("secrets master key unavailable".into())
+                })?;
                 let mut map = HashMap::new();
                 map.insert("password".to_string(), p.clone());
                 let blob = secrets::encrypt_secrets(&key, &map).map_err(ApiError::InternalError)?;
@@ -948,7 +1069,14 @@ async fn update_module_database(
     write_module_db_raw(pg, &id, &stored).await?;
 
     let actor = actor_from_headers(&state, &headers).await;
-    audit(&state, &actor, "module_database_updated", Some(&id), json!({ "mode": body.mode })).await;
+    audit(
+        &state,
+        &actor,
+        "module_database_updated",
+        Some(&id),
+        json!({ "mode": body.mode }),
+    )
+    .await;
     Ok(Json(public_module_db(&stored)))
 }
 
@@ -974,33 +1102,59 @@ async fn test_module_database(
 
     let stored = read_module_db_raw(pg, &id).await;
     let stored_ext = stored.get("external").cloned().unwrap_or_else(|| json!({}));
-    let stored_str = |k: &str| stored_ext.get(k).and_then(|v| v.as_str()).map(|s| s.to_string());
+    let stored_str = |k: &str| {
+        stored_ext
+            .get(k)
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+    };
 
-    let host = body.host.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    let host = body
+        .host
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         .map(|s| s.to_string())
         .or_else(|| stored_str("host"))
         .ok_or_else(|| ApiError::BadRequest("'host' is required".into()))?;
-    let username = body.username.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    let username = body
+        .username
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         .map(|s| s.to_string())
         .or_else(|| stored_str("username"))
         .ok_or_else(|| ApiError::BadRequest("'username' is required".into()))?;
-    let database = body.database.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    let database = body
+        .database
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         .map(|s| s.to_string())
         .or_else(|| stored_str("database"))
         .ok_or_else(|| ApiError::BadRequest("'database' is required".into()))?;
-    let port = body.port
-        .or_else(|| stored_ext.get("port").and_then(|v| v.as_i64()).map(|p| p as u16))
+    let port = body
+        .port
+        .or_else(|| {
+            stored_ext
+                .get("port")
+                .and_then(|v| v.as_i64())
+                .map(|p| p as u16)
+        })
         .unwrap_or(5432);
 
     let password = match body.password {
         Some(p) if !p.is_empty() => Some(p),
         _ => match stored_str("password_enc") {
             Some(enc) => {
-                let key = state.master_key
-                    .ok_or_else(|| ApiError::InternalError("secrets master key unavailable".into()))?;
+                let key = state.master_key.ok_or_else(|| {
+                    ApiError::InternalError("secrets master key unavailable".into())
+                })?;
                 let blob = base64::engine::general_purpose::STANDARD
                     .decode(enc)
-                    .map_err(|e| ApiError::InternalError(format!("stored password is corrupt: {e}")))?;
+                    .map_err(|e| {
+                        ApiError::InternalError(format!("stored password is corrupt: {e}"))
+                    })?;
                 let map = secrets::decrypt_secrets(&key, &blob).map_err(ApiError::InternalError)?;
                 map.get("password").cloned()
             }
@@ -1017,13 +1171,23 @@ async fn test_module_database(
     let connect = cfg.connect(tokio_postgres::NoTls);
     match tokio::time::timeout(std::time::Duration::from_secs(5), connect).await {
         Ok(Ok((client, connection))) => {
-            tokio::spawn(async move { let _ = connection.await; });
+            tokio::spawn(async move {
+                let _ = connection.await;
+            });
             match client.simple_query("SELECT 1").await {
-                Ok(_) => Ok(Json(json!({ "ok": true, "message": "Connection successful" }))),
-                Err(e) => Ok(Json(json!({ "ok": false, "message": format!("Query failed: {e}") }))),
+                Ok(_) => Ok(Json(
+                    json!({ "ok": true, "message": "Connection successful" }),
+                )),
+                Err(e) => Ok(Json(
+                    json!({ "ok": false, "message": format!("Query failed: {e}") }),
+                )),
             }
         }
-        Ok(Err(e)) => Ok(Json(json!({ "ok": false, "message": format!("Connection failed: {e}") }))),
-        Err(_) => Ok(Json(json!({ "ok": false, "message": "Connection timed out after 5s" }))),
+        Ok(Err(e)) => Ok(Json(
+            json!({ "ok": false, "message": format!("Connection failed: {e}") }),
+        )),
+        Err(_) => Ok(Json(
+            json!({ "ok": false, "message": "Connection timed out after 5s" }),
+        )),
     }
 }

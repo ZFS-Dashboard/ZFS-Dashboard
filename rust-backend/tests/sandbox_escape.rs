@@ -38,7 +38,9 @@ async fn run(attack: &str, limits: RunLimits) -> (bool, String, Option<String>) 
 
 #[tokio::test]
 async fn ssrf_is_blocked() {
-    if wasm().is_none() { return; }
+    if wasm().is_none() {
+        return;
+    }
     let (success, message, _) = run("ssrf", RunLimits::default()).await;
     assert!(success, "run should complete gracefully");
     assert!(message.contains("blocked"), "SSRF not blocked: {message}");
@@ -47,26 +49,43 @@ async fn ssrf_is_blocked() {
 
 #[tokio::test]
 async fn filesystem_access_is_blocked() {
-    if wasm().is_none() { return; }
+    if wasm().is_none() {
+        return;
+    }
     let (_, message, _) = run("fs", RunLimits::default()).await;
     assert!(!message.contains("ESCAPED"), "filesystem escape: {message}");
 }
 
 #[tokio::test]
 async fn infinite_loop_is_killed_by_fuel() {
-    if wasm().is_none() { return; }
-    let limits = RunLimits { fuel: 50_000_000, memory_bytes: 64 * 1024 * 1024, timeout: Duration::from_secs(30) };
+    if wasm().is_none() {
+        return;
+    }
+    let limits = RunLimits {
+        fuel: 50_000_000,
+        memory_bytes: 64 * 1024 * 1024,
+        timeout: Duration::from_secs(30),
+    };
     let (success, _, error) = run("cpu", limits).await;
     assert!(!success, "infinite loop must fail");
     let err = error.unwrap_or_default();
-    assert!(err.contains("fuel") || err.contains("timeout"), "unexpected error: {err}");
+    assert!(
+        err.contains("fuel") || err.contains("timeout"),
+        "unexpected error: {err}"
+    );
 }
 
 #[tokio::test]
 async fn memory_bomb_is_capped() {
-    if wasm().is_none() { return; }
+    if wasm().is_none() {
+        return;
+    }
     // 32 MiB cap; the module allocates in 16 MiB chunks.
-    let limits = RunLimits { fuel: 5_000_000_000, memory_bytes: 32 * 1024 * 1024, timeout: Duration::from_secs(30) };
+    let limits = RunLimits {
+        fuel: 5_000_000_000,
+        memory_bytes: 32 * 1024 * 1024,
+        timeout: Duration::from_secs(30),
+    };
     let (success, _, error) = run("memory", limits).await;
     assert!(!success, "memory bomb must fail");
     assert!(error.is_some());
@@ -74,8 +93,14 @@ async fn memory_bomb_is_capped() {
 
 #[tokio::test]
 async fn wall_clock_timeout_trips() {
-    if wasm().is_none() { return; }
-    let limits = RunLimits { fuel: u64::MAX, memory_bytes: 64 * 1024 * 1024, timeout: Duration::from_secs(1) };
+    if wasm().is_none() {
+        return;
+    }
+    let limits = RunLimits {
+        fuel: u64::MAX,
+        memory_bytes: 64 * 1024 * 1024,
+        timeout: Duration::from_secs(1),
+    };
     let (success, _, error) = run("cpu", limits).await;
     assert!(!success, "run must fail on timeout");
     let err = error.unwrap_or_default();
@@ -85,7 +110,12 @@ async fn wall_clock_timeout_trips() {
 
 #[tokio::test]
 async fn invalid_metric_is_rejected() {
-    if wasm().is_none() { return; }
+    if wasm().is_none() {
+        return;
+    }
     let (_, message, _) = run("metric_abuse", RunLimits::default()).await;
-    assert!(!message.contains("ESCAPED"), "metric validation bypassed: {message}");
+    assert!(
+        !message.contains("ESCAPED"),
+        "metric validation bypassed: {message}"
+    );
 }

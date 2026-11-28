@@ -12,10 +12,10 @@ use crate::state::AppState;
 
 pub fn router(state: AppState) -> Router {
     Router::new()
-        .route("/api/v1/metrics/history",         get(get_metrics_history))
-        .route("/api/v1/metrics/live",             get(get_live_metrics))
-        .route("/api/v1/metrics/fill-prediction",  get(get_fill_prediction))
-        .route("/api/v1/pools/:pool/disks",        get(get_pool_disk_metrics))
+        .route("/api/v1/metrics/history", get(get_metrics_history))
+        .route("/api/v1/metrics/live", get(get_live_metrics))
+        .route("/api/v1/metrics/fill-prediction", get(get_fill_prediction))
+        .route("/api/v1/pools/:pool/disks", get(get_pool_disk_metrics))
         .with_state(state)
 }
 
@@ -27,12 +27,12 @@ struct HistoryParams {
 // Redis TTL per interval: shorter windows expire faster so fresh data shows quickly
 pub fn cache_ttl(interval: &str) -> u64 {
     match interval {
-        "1h" => 20,   // 20s — data changes every 5s, keep brief
-        "6h" => 30,   // 30s
-        "1d" => 60,   // 1 min
-        "1w" => 180,  // 3 min
-        "1m" => 300,  // 5 min
-        "1y" => 600,  // 10 min
+        "1h" => 20,  // 20s — data changes every 5s, keep brief
+        "6h" => 30,  // 30s
+        "1d" => 60,  // 1 min
+        "1w" => 180, // 3 min
+        "1m" => 300, // 5 min
+        "1y" => 600, // 10 min
         _ => 20,
     }
 }
@@ -117,8 +117,9 @@ async fn get_metrics_history(
         let mut conn = redis_conn.clone();
         let cached = tokio::time::timeout(
             std::time::Duration::from_millis(500),
-            conn.get::<_, Option<String>>(&cache_key)
-        ).await;
+            conn.get::<_, Option<String>>(&cache_key),
+        )
+        .await;
         match cached {
             Ok(Ok(Some(hit))) => {
                 if let Ok(val) = serde_json::from_str::<Value>(&hit) {
@@ -142,10 +143,9 @@ async fn get_metrics_history(
 
     let query = build_query(interval);
 
-    let rows = match tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        pg.query(&query, &[])
-    ).await {
+    let rows = match tokio::time::timeout(std::time::Duration::from_secs(5), pg.query(&query, &[]))
+        .await
+    {
         Ok(Ok(r)) => r,
         Ok(Err(e)) => {
             warn!("PG query failed ({interval}): {e}");
@@ -194,8 +194,9 @@ async fn get_metrics_history(
             let ttl = cache_ttl(interval);
             let set_result = tokio::time::timeout(
                 std::time::Duration::from_millis(500),
-                conn.set_ex::<_, _, ()>(&cache_key, json_str, ttl)
-            ).await;
+                conn.set_ex::<_, _, ()>(&cache_key, json_str, ttl),
+            )
+            .await;
             match set_result {
                 Ok(Err(e)) => warn!("Redis SET failed for {cache_key}: {e}"),
                 Err(_) => warn!("Redis SET timed out for {cache_key}"),
@@ -207,16 +208,15 @@ async fn get_metrics_history(
     Json(result)
 }
 
-async fn get_live_metrics(
-    State(state): State<AppState>,
-) -> Json<Value> {
+async fn get_live_metrics(State(state): State<AppState>) -> Json<Value> {
     // Fast path: Redis snapshot written every 1s by the live loop.
     if let Some(ref redis_conn) = state.redis {
         let mut conn = redis_conn.clone();
         let snapshot = tokio::time::timeout(
             std::time::Duration::from_millis(500),
-            conn.get::<_, Option<String>>("zfs:live:snapshot")
-        ).await;
+            conn.get::<_, Option<String>>("zfs:live:snapshot"),
+        )
+        .await;
         if let Ok(Ok(Some(hit))) = snapshot {
             if let Ok(val) = serde_json::from_str::<Value>(&hit) {
                 return Json(val);
@@ -228,9 +228,14 @@ async fn get_live_metrics(
     use std::sync::atomic::Ordering;
     let (read_bw_mb, write_bw_mb, read_iops, write_iops) = {
         let cache = state.io_cache.read().await;
-        (cache.read_bw_mb, cache.write_bw_mb, cache.read_iops, cache.write_iops)
+        (
+            cache.read_bw_mb,
+            cache.write_bw_mb,
+            cache.read_iops,
+            cache.write_iops,
+        )
     };
-    let total_read_mb  = state.total_read_bytes.load(Ordering::Relaxed)  as f64 / 1_048_576.0;
+    let total_read_mb = state.total_read_bytes.load(Ordering::Relaxed) as f64 / 1_048_576.0;
     let total_write_mb = state.total_write_bytes.load(Ordering::Relaxed) as f64 / 1_048_576.0;
 
     Json(json!({
@@ -259,8 +264,9 @@ async fn get_pool_disk_metrics(
         let key = format!("zfs:disks:{}:latest", pool);
         let cached = tokio::time::timeout(
             std::time::Duration::from_millis(500),
-            conn.get::<_, Option<String>>(&key)
-        ).await;
+            conn.get::<_, Option<String>>(&key),
+        )
+        .await;
         if let Ok(Ok(Some(hit))) = cached {
             if let Ok(val) = serde_json::from_str::<Value>(&hit) {
                 return Json(json!({ "pool": pool, "disks": val }));
@@ -271,17 +277,26 @@ async fn get_pool_disk_metrics(
     // Fallback to in-memory cache when Redis is unavailable or key expired
     let disks: Vec<Value> = {
         let cache = state.io_cache.read().await;
-        cache.pool_disks.get(&pool).map(|disks| {
-            disks.iter().map(|d| json!({
-                "name":           d.name,
-                 "read_bw_mb":     d.read_bw_mb,
-                "write_bw_mb":    d.write_bw_mb,
-                "read_iops":      d.read_iops,
-                "write_iops":     d.write_iops,
-                "total_read_gb":  d.total_read_gb,
-                "total_write_gb": d.total_write_gb,
-            })).collect()
-        }).unwrap_or_default()
+        cache
+            .pool_disks
+            .get(&pool)
+            .map(|disks| {
+                disks
+                    .iter()
+                    .map(|d| {
+                        json!({
+                            "name":           d.name,
+                             "read_bw_mb":     d.read_bw_mb,
+                            "write_bw_mb":    d.write_bw_mb,
+                            "read_iops":      d.read_iops,
+                            "write_iops":     d.write_iops,
+                            "total_read_gb":  d.total_read_gb,
+                            "total_write_gb": d.total_write_gb,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
     };
 
     Json(json!({ "pool": pool, "disks": disks }))
@@ -306,8 +321,9 @@ async fn get_fill_prediction(
         let mut conn = redis_conn.clone();
         let cached = tokio::time::timeout(
             std::time::Duration::from_millis(500),
-            conn.get::<_, Option<String>>(&cache_key)
-        ).await;
+            conn.get::<_, Option<String>>(&cache_key),
+        )
+        .await;
         if let Ok(Ok(Some(hit))) = cached {
             if let Ok(val) = serde_json::from_str::<Value>(&hit) {
                 debug!("cache hit: {cache_key}");
@@ -396,22 +412,23 @@ pub async fn prewarm_all_fill_predictions(state: &AppState) {
         LEFT JOIN counts c       ON l.pool_name = c.pool_name
     ";
 
-    let rows = match tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        pg.query(query, &[])
-    ).await {
+    let rows = match tokio::time::timeout(std::time::Duration::from_secs(10), pg.query(query, &[]))
+        .await
+    {
         Ok(Ok(r)) => r,
         _ => return,
     };
 
-    if rows.is_empty() { return; }
+    if rows.is_empty() {
+        return;
+    }
 
     let all_windows: &[(&str, &str, usize, usize)] = &[
-        ("30d", "30 days",  3,  4),
-        ("7d",  "7 days",   5,  6),
-        ("1d",  "24 hours", 7,  8),
-        ("6h",  "6 hours",  9,  10),
-        ("1h",  "1 hour",   11, 12),
+        ("30d", "30 days", 3, 4),
+        ("7d", "7 days", 5, 6),
+        ("1d", "24 hours", 7, 8),
+        ("6h", "6 hours", 9, 10),
+        ("1h", "1 hour", 11, 12),
     ];
 
     let windows_to_cache = &["auto", "1h", "6h", "1d", "7d", "30d"];
@@ -419,34 +436,34 @@ pub async fn prewarm_all_fill_predictions(state: &AppState) {
     for window in windows_to_cache {
         let preferred_start: usize = match *window {
             "auto" | "30d" | "1m" | "1y" => 0,
-            "7d" | "1w"                  => 1,
-            "1d"                         => 2,
-            "6h"                         => 3,
-            "1h"                         => 4,
-            _                            => 0,
+            "7d" | "1w" => 1,
+            "1d" => 2,
+            "6h" => 3,
+            "1h" => 4,
+            _ => 0,
         };
 
         let today = chrono::Local::now();
         let mut predictions: Vec<Value> = Vec::new();
-        let mut overall_key:   Option<&str> = None;
+        let mut overall_key: Option<&str> = None;
         let mut overall_label: Option<&str> = None;
 
         for row in &rows {
-            let pool_name: String      = row.get(0);
-            let alloc_gb:  f64         = row.get(1);
-            let free_gb:   f64         = row.get(2);
+            let pool_name: String = row.get(0);
+            let alloc_gb: f64 = row.get(1);
+            let free_gb: f64 = row.get(2);
 
-            let mut best_avg:   f64   = 0.0;
-            let mut best_cnt:   i64   = 0;
-            let mut best_key:   &str  = "";
-            let mut best_label: &str  = "";
+            let mut best_avg: f64 = 0.0;
+            let mut best_cnt: i64 = 0;
+            let mut best_key: &str = "";
+            let mut best_label: &str = "";
 
             for &(key, label, avg_col, cnt_col) in &all_windows[preferred_start..] {
                 let cnt: i64 = row.get::<_, Option<i64>>(cnt_col).unwrap_or(0);
                 if cnt > 0 {
-                    best_avg   = row.get::<_, Option<f64>>(avg_col).unwrap_or(0.0);
-                    best_cnt   = cnt;
-                    best_key   = key;
+                    best_avg = row.get::<_, Option<f64>>(avg_col).unwrap_or(0.0);
+                    best_cnt = cnt;
+                    best_key = key;
                     best_label = label;
                     break;
                 }
@@ -456,8 +473,16 @@ pub async fn prewarm_all_fill_predictions(state: &AppState) {
             let single_point = best_cnt < 2;
 
             let (fill_date, color) = if rate_gb_day <= 0.000001 {
-                let label = if rate_gb_day < -0.000001 { "Shrinking – not filling" } else { "Stable" };
-                let c     = if rate_gb_day < -0.000001 { "success" } else { "secondary" };
+                let label = if rate_gb_day < -0.000001 {
+                    "Shrinking – not filling"
+                } else {
+                    "Stable"
+                };
+                let c = if rate_gb_day < -0.000001 {
+                    "success"
+                } else {
+                    "secondary"
+                };
                 (label.to_string(), c)
             } else if free_gb <= 0.0 {
                 ("Full".to_string(), "danger")
@@ -479,14 +504,18 @@ pub async fn prewarm_all_fill_predictions(state: &AppState) {
                     }
                     None => "Far future".to_string(),
                 };
-                let c = if days < 14.0 { "danger" }
-                        else if days < 90.0 { "warning" }
-                        else { "secondary" };
+                let c = if days < 14.0 {
+                    "danger"
+                } else if days < 90.0 {
+                    "warning"
+                } else {
+                    "secondary"
+                };
                 (date_str, c)
             };
 
             if overall_key.is_none() {
-                overall_key   = Some(best_key);
+                overall_key = Some(best_key);
                 overall_label = Some(best_label);
             }
 
@@ -516,8 +545,9 @@ pub async fn prewarm_all_fill_predictions(state: &AppState) {
             if let Ok(json_str) = serde_json::to_string(&result) {
                 let _ = tokio::time::timeout(
                     std::time::Duration::from_millis(500),
-                    conn.set_ex::<_, _, ()>(&cache_key, json_str, 300u64)
-                ).await;
+                    conn.set_ex::<_, _, ()>(&cache_key, json_str, 300u64),
+                )
+                .await;
             }
         }
     }
@@ -599,10 +629,9 @@ pub async fn compute_and_cache_fill_prediction_inner(state: &AppState, window: &
         LEFT JOIN counts c       ON l.pool_name = c.pool_name
     ";
 
-    let rows = match tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        pg.query(query, &[])
-    ).await {
+    let rows = match tokio::time::timeout(std::time::Duration::from_secs(10), pg.query(query, &[]))
+        .await
+    {
         Ok(Ok(r)) => r,
         Ok(Err(e)) => {
             warn!("fill-prediction query failed: {e}");
@@ -619,43 +648,43 @@ pub async fn compute_and_cache_fill_prediction_inner(state: &AppState, window: &
     }
 
     let all_windows: &[(&str, &str, usize, usize)] = &[
-        ("30d", "30 days",  3,  4),
-        ("7d",  "7 days",   5,  6),
-        ("1d",  "24 hours", 7,  8),
-        ("6h",  "6 hours",  9,  10),
-        ("1h",  "1 hour",   11, 12),
+        ("30d", "30 days", 3, 4),
+        ("7d", "7 days", 5, 6),
+        ("1d", "24 hours", 7, 8),
+        ("6h", "6 hours", 9, 10),
+        ("1h", "1 hour", 11, 12),
     ];
 
     let preferred_start: usize = match window {
         "auto" | "30d" | "1m" | "1y" => 0,
-        "7d" | "1w"                  => 1,
-        "1d"                         => 2,
-        "6h"                         => 3,
-        "1h"                         => 4,
-        _                            => 0,
+        "7d" | "1w" => 1,
+        "1d" => 2,
+        "6h" => 3,
+        "1h" => 4,
+        _ => 0,
     };
 
     let today = chrono::Local::now();
     let mut predictions: Vec<Value> = Vec::new();
-    let mut overall_key:   Option<&str> = None;
+    let mut overall_key: Option<&str> = None;
     let mut overall_label: Option<&str> = None;
 
     for row in &rows {
-        let pool_name: String      = row.get(0);
-        let alloc_gb:  f64         = row.get(1);
-        let free_gb:   f64         = row.get(2);
+        let pool_name: String = row.get(0);
+        let alloc_gb: f64 = row.get(1);
+        let free_gb: f64 = row.get(2);
 
-        let mut best_avg:   f64   = 0.0;
-        let mut best_cnt:   i64   = 0;
-        let mut best_key:   &str  = "";
-        let mut best_label: &str  = "";
+        let mut best_avg: f64 = 0.0;
+        let mut best_cnt: i64 = 0;
+        let mut best_key: &str = "";
+        let mut best_label: &str = "";
 
         for &(key, label, avg_col, cnt_col) in &all_windows[preferred_start..] {
             let cnt: i64 = row.get::<_, Option<i64>>(cnt_col).unwrap_or(0);
             if cnt > 0 {
-                best_avg   = row.get::<_, Option<f64>>(avg_col).unwrap_or(0.0);
-                best_cnt   = cnt;
-                best_key   = key;
+                best_avg = row.get::<_, Option<f64>>(avg_col).unwrap_or(0.0);
+                best_cnt = cnt;
+                best_key = key;
                 best_label = label;
                 break;
             }
@@ -665,8 +694,16 @@ pub async fn compute_and_cache_fill_prediction_inner(state: &AppState, window: &
         let single_point = best_cnt < 2;
 
         let (fill_date, color) = if rate_gb_day <= 0.000001 {
-            let label = if rate_gb_day < -0.000001 { "Shrinking – not filling" } else { "Stable" };
-            let c     = if rate_gb_day < -0.000001 { "success" } else { "secondary" };
+            let label = if rate_gb_day < -0.000001 {
+                "Shrinking – not filling"
+            } else {
+                "Stable"
+            };
+            let c = if rate_gb_day < -0.000001 {
+                "success"
+            } else {
+                "secondary"
+            };
             (label.to_string(), c)
         } else if free_gb <= 0.0 {
             ("Full".to_string(), "danger")
@@ -688,14 +725,18 @@ pub async fn compute_and_cache_fill_prediction_inner(state: &AppState, window: &
                 }
                 None => "Far future".to_string(),
             };
-            let c = if days < 14.0 { "danger" }
-                    else if days < 90.0 { "warning" }
-                    else { "secondary" };
+            let c = if days < 14.0 {
+                "danger"
+            } else if days < 90.0 {
+                "warning"
+            } else {
+                "secondary"
+            };
             (date_str, c)
         };
 
         if overall_key.is_none() {
-            overall_key   = Some(best_key);
+            overall_key = Some(best_key);
             overall_label = Some(best_label);
         }
 
@@ -726,8 +767,9 @@ pub async fn compute_and_cache_fill_prediction_inner(state: &AppState, window: &
         if let Ok(json_str) = serde_json::to_string(&result) {
             let _ = tokio::time::timeout(
                 std::time::Duration::from_millis(500),
-                conn.set_ex::<_, _, ()>(&cache_key, json_str, 300u64)
-            ).await;
+                conn.set_ex::<_, _, ()>(&cache_key, json_str, 300u64),
+            )
+            .await;
         }
     }
 

@@ -15,7 +15,10 @@ pub fn router() -> Router {
         .route("/api/v1/properties/*dataset", get(get_properties))
         // Set property:   PUT  /api/v1/properties/*dataset  body: {prop, value}
         // Reset/inherit:  DELETE /api/v1/properties/*dataset  body: {prop}
-        .route("/api/v1/properties/*dataset", put(set_property).delete(inherit_property))
+        .route(
+            "/api/v1/properties/*dataset",
+            put(set_property).delete(inherit_property),
+        )
 }
 
 // ── Bodies / Queries ──────────────────────────────────────────────────────────
@@ -62,11 +65,17 @@ async fn get_properties(
         .collect();
 
     if properties.len() == 1 && q.prop.is_some() {
-        let prop = properties.into_iter().next()
-            .ok_or_else(|| ApiError::NotFound(format!("Property '{}' not found on '{dataset}'", q.prop.as_deref().unwrap_or(""))))?;
+        let prop = properties.into_iter().next().ok_or_else(|| {
+            ApiError::NotFound(format!(
+                "Property '{}' not found on '{dataset}'",
+                q.prop.as_deref().unwrap_or("")
+            ))
+        })?;
         Ok(Json(json!({ "property": prop })))
     } else {
-        Ok(Json(json!({ "dataset": dataset, "properties": properties })))
+        Ok(Json(
+            json!({ "dataset": dataset, "properties": properties }),
+        ))
     }
 }
 
@@ -76,14 +85,20 @@ async fn set_property(
     Json(body): Json<SetPropertyBody>,
 ) -> Result<Json<Value>, ApiError> {
     if body.prop.is_empty() || body.value.is_empty() {
-        return Err(ApiError::BadRequest("'prop' and 'value' are required".into()));
+        return Err(ApiError::BadRequest(
+            "'prop' and 'value' are required".into(),
+        ));
     }
     if body.prop.contains(['=', ' ', '\t', '\n']) {
-        return Err(ApiError::BadRequest("Invalid characters in property name".into()));
+        return Err(ApiError::BadRequest(
+            "Invalid characters in property name".into(),
+        ));
     }
     let kv = format!("{}={}", body.prop, body.value);
     executor::zfs(&["set", &kv, &dataset]).await?;
-    Ok(Json(json!({ "message": format!("Set {} on '{dataset}'", kv) })))
+    Ok(Json(
+        json!({ "message": format!("Set {} on '{dataset}'", kv) }),
+    ))
 }
 
 /// DELETE /api/v1/properties/*dataset  body: { "prop": "compression" }
@@ -95,5 +110,7 @@ async fn inherit_property(
         return Err(ApiError::BadRequest("'prop' is required".into()));
     }
     executor::zfs(&["inherit", &body.prop, &dataset]).await?;
-    Ok(Json(json!({ "message": format!("Property '{}' inherited on '{dataset}'", body.prop) })))
+    Ok(Json(
+        json!({ "message": format!("Property '{}' inherited on '{dataset}'", body.prop) }),
+    ))
 }

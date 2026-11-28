@@ -1,21 +1,21 @@
+use axum::http::HeaderValue as AxumHeaderValue;
 use axum::{
     extract::Request,
+    http::StatusCode,
     middleware::{self, Next},
     response::Response,
-    http::StatusCode,
     Router,
 };
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::Mutex;
 use tower_http::{
     cors::{AllowOrigin, CorsLayer},
     trace::TraceLayer,
 };
-use axum::http::HeaderValue as AxumHeaderValue;
 use tracing::{info, warn};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::collections::HashMap;
-use std::sync::Mutex;
 
 static UI_FIRST_CONTACT: AtomicBool = AtomicBool::new(false);
 
@@ -38,7 +38,7 @@ fn get_client_ip(req: &Request) -> String {
 }
 
 fn hash_token(token: &str) -> String {
-    use sha2::{Sha256, Digest};
+    use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     hasher.update(token.as_bytes());
     hex::encode(hasher.finalize())
@@ -70,7 +70,8 @@ async fn auth_middleware(
         }
     }
 
-    let token_opt = req.headers()
+    let token_opt = req
+        .headers()
         .get("x-api-key")
         .or_else(|| req.headers().get("Authorization"))
         .and_then(|h| h.to_str().ok())
@@ -86,8 +87,9 @@ async fn auth_middleware(
             let session_key = format!("zfs:session:{}", token_hash);
             let cached = tokio::time::timeout(
                 std::time::Duration::from_millis(500),
-                conn.get::<_, Option<String>>(&session_key)
-            ).await;
+                conn.get::<_, Option<String>>(&session_key),
+            )
+            .await;
             if let Ok(Ok(Some(_))) = cached {
                 return Ok(next.run(req).await);
             }
@@ -95,10 +97,12 @@ async fn auth_middleware(
 
         // Check DB sessions table
         if let Some(ref pg) = state.pg {
-            let result = pg.query_opt(
-                "SELECT token_hash FROM sessions WHERE token_hash = $1 AND expires_at > NOW()",
-                &[&token_hash],
-            ).await;
+            let result = pg
+                .query_opt(
+                    "SELECT token_hash FROM sessions WHERE token_hash = $1 AND expires_at > NOW()",
+                    &[&token_hash],
+                )
+                .await;
             if let Ok(Some(_)) = result {
                 // Refresh Redis cache
                 if let Some(ref redis_conn) = state.redis {
@@ -107,8 +111,9 @@ async fn auth_middleware(
                     let session_key = format!("zfs:session:{}", token_hash);
                     let _ = tokio::time::timeout(
                         std::time::Duration::from_millis(500),
-                        conn.set_ex::<_, _, ()>(&session_key, "admin", 86400u64)
-                    ).await;
+                        conn.set_ex::<_, _, ()>(&session_key, "admin", 86400u64),
+                    )
+                    .await;
                 }
                 return Ok(next.run(req).await);
             }
@@ -116,30 +121,36 @@ async fn auth_middleware(
 
         // Check API keys
         if let Some(ref pg) = state.pg {
-            let result = pg.query_opt(
-                "SELECT id FROM api_keys WHERE key_hash = $1",
-                &[&token_hash],
-            ).await;
+            let result = pg
+                .query_opt(
+                    "SELECT id FROM api_keys WHERE key_hash = $1",
+                    &[&token_hash],
+                )
+                .await;
             if let Ok(Some(row)) = result {
                 let key_id: i32 = row.get(0);
                 // Update last_used_at non-blocking
                 let pg_clone = pg.clone();
                 tokio::spawn(async move {
-                    let _ = pg_clone.execute(
-                        "UPDATE api_keys SET last_used_at = NOW() WHERE id = $1",
-                        &[&key_id],
-                    ).await;
+                    let _ = pg_clone
+                        .execute(
+                            "UPDATE api_keys SET last_used_at = NOW() WHERE id = $1",
+                            &[&key_id],
+                        )
+                        .await;
                 });
                 return Ok(next.run(req).await);
             }
         }
-
     }
 
     if !UI_FIRST_CONTACT.load(Ordering::Relaxed) {
         if let Some(agent) = req.headers().get("user-agent") {
             let agent_str = agent.to_str().unwrap_or("unknown");
-            if agent_str.contains("Mozilla") || agent_str.contains("Chrome") || agent_str.contains("Safari") {
+            if agent_str.contains("Mozilla")
+                || agent_str.contains("Chrome")
+                || agent_str.contains("Safari")
+            {
                 info!("UI: First contact established from {}", req.uri());
                 UI_FIRST_CONTACT.store(true, Ordering::Relaxed);
             }
@@ -152,17 +163,23 @@ async fn auth_middleware(
         let pg_clone = pg.clone();
         let ip_clone = ip.clone();
         tokio::spawn(async move {
-            let _ = pg_clone.execute(
-                "INSERT INTO login_attempts(ip_address, success) VALUES($1, false)",
-                &[&ip_clone],
-            ).await;
+            let _ = pg_clone
+                .execute(
+                    "INSERT INTO login_attempts(ip_address, success) VALUES($1, false)",
+                    &[&ip_clone],
+                )
+                .await;
         });
     }
     // Detailed debug logging for 401s — helps diagnose module auth issues
     let has_x_api_key = req.headers().get("x-api-key").is_some();
     let has_auth = req.headers().get("authorization").is_some();
     let has_internal = req.headers().get("x-internal-module").is_some();
-    let ua = req.headers().get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let ua = req
+        .headers()
+        .get("user-agent")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
     warn!(
         "Unauthorized access attempt from {ip}: path={path}, method={}, \
          x-api-key={has_x_api_key}, authorization={has_auth}, x-internal-module={has_internal}, \
@@ -177,11 +194,17 @@ async fn security_headers(req: Request, next: Next) -> Response {
     let mut res = next.run(req).await;
     let h = res.headers_mut();
     use axum::http::HeaderValue;
-    h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
-    h.insert("X-Frame-Options",        HeaderValue::from_static("DENY"));
-    h.insert("X-XSS-Protection",       HeaderValue::from_static("1; mode=block"));
+    h.insert(
+        "X-Content-Type-Options",
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert("X-Frame-Options", HeaderValue::from_static("DENY"));
+    h.insert(
+        "X-XSS-Protection",
+        HeaderValue::from_static("1; mode=block"),
+    );
     h.insert("Content-Security-Policy", HeaderValue::from_static("default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; img-src * data: blob:; font-src * data:; style-src * 'unsafe-inline'; connect-src *;"));
-    h.insert("Referrer-Policy",        HeaderValue::from_static("same-origin"));
+    h.insert("Referrer-Policy", HeaderValue::from_static("same-origin"));
     res
 }
 
@@ -207,13 +230,19 @@ async fn init_schema(client: &mut tokio_postgres::Client) {
 }
 
 async fn seed_admin_user(client: &tokio_postgres::Client, api_key: &str) {
-    let count: i64 = client.query_one("SELECT COUNT(*) FROM users", &[]).await
-        .map(|r| r.get(0)).unwrap_or(0);
+    let count: i64 = client
+        .query_one("SELECT COUNT(*) FROM users", &[])
+        .await
+        .map(|r| r.get(0))
+        .unwrap_or(0);
     if count == 0 {
         let hash = tokio::task::spawn_blocking({
             let key = api_key.to_string();
             move || bcrypt::hash(key, 12)
-        }).await.ok().and_then(|r| r.ok());
+        })
+        .await
+        .ok()
+        .and_then(|r| r.ok());
         if let Some(h) = hash {
             let is_default = api_key == "admin123";
             let _ = client.execute(
@@ -266,8 +295,8 @@ async fn main() {
         .and_then(|p| p.parse().ok())
         .unwrap_or(3000);
 
-    let redis_url = std::env::var("REDIS_URL")
-        .unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
+    let redis_url =
+        std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
 
     let redis_conn = match redis::Client::open(redis_url.as_str()) {
         Ok(client) => match redis::aio::ConnectionManager::new(client).await {
@@ -328,7 +357,10 @@ async fn main() {
             if let Ok(Some(v)) = conn.get::<_, Option<String>>("zfs:totals:read_bytes").await {
                 init_read = v.parse().unwrap_or(0);
             }
-            if let Ok(Some(v)) = conn.get::<_, Option<String>>("zfs:totals:write_bytes").await {
+            if let Ok(Some(v)) = conn
+                .get::<_, Option<String>>("zfs:totals:write_bytes")
+                .await
+            {
                 init_write = v.parse().unwrap_or(0);
             }
             info!("Loaded totals from Redis: read={init_read} write={init_write}");
@@ -339,7 +371,13 @@ async fn main() {
             "INSERT INTO global_stats(id, total_read_bytes, total_write_bytes) VALUES(1, 0, 0) ON CONFLICT DO NOTHING",
             &[],
         ).await;
-        if let Ok(row) = pg.query_one("SELECT total_read_bytes, total_write_bytes FROM global_stats WHERE id = 1", &[]).await {
+        if let Ok(row) = pg
+            .query_one(
+                "SELECT total_read_bytes, total_write_bytes FROM global_stats WHERE id = 1",
+                &[],
+            )
+            .await
+        {
             init_read = row.get::<_, i64>(0) as u64;
             init_write = row.get::<_, i64>(1) as u64;
         }
@@ -376,27 +414,35 @@ async fn main() {
     // Load persisted per-disk totals so they survive restarts.
     let init_disk_cumulative: HashMap<String, HashMap<String, (u64, u64)>> =
         if let Some(ref pg) = pg_client {
-            match pg.query(
+            match pg
+            .query(
                 "SELECT pool_name, disk_name, total_read_bytes, total_write_bytes FROM disk_stats",
                 &[],
-            ).await {
-                Ok(rows) => {
-                    let mut map: HashMap<String, HashMap<String, (u64, u64)>> = HashMap::new();
-                    for row in rows {
-                        let pool: String = row.get(0);
-                        let disk: String = row.get(1);
-                        let r: i64       = row.get(2);
-                        let w: i64       = row.get(3);
-                        map.entry(pool).or_default().insert(disk, (r as u64, w as u64));
-                    }
-                    info!("Loaded disk totals from PostgreSQL ({} entries)", map.values().map(|m| m.len()).sum::<usize>());
-                    map
+            )
+            .await
+        {
+            Ok(rows) => {
+                let mut map: HashMap<String, HashMap<String, (u64, u64)>> = HashMap::new();
+                for row in rows {
+                    let pool: String = row.get(0);
+                    let disk: String = row.get(1);
+                    let r: i64 = row.get(2);
+                    let w: i64 = row.get(3);
+                    map.entry(pool)
+                        .or_default()
+                        .insert(disk, (r as u64, w as u64));
                 }
-                Err(e) => {
-                    warn!("Failed to load disk_stats: {e}");
-                    HashMap::new()
-                }
+                info!(
+                    "Loaded disk totals from PostgreSQL ({} entries)",
+                    map.values().map(|m| m.len()).sum::<usize>()
+                );
+                map
             }
+            Err(e) => {
+                warn!("Failed to load disk_stats: {e}");
+                HashMap::new()
+            }
+        }
         } else {
             HashMap::new()
         };
@@ -444,7 +490,9 @@ async fn main() {
     // and recognized by the auth middleware to bypass session/API-key checks.
     let internal_module_token: String = {
         use rand::Rng;
-        (0..64).map(|_| rand::thread_rng().sample(rand::distributions::Alphanumeric) as char).collect()
+        (0..64)
+            .map(|_| rand::thread_rng().sample(rand::distributions::Alphanumeric) as char)
+            .collect()
     };
 
     let app_state = AppState {
@@ -473,7 +521,9 @@ async fn main() {
             .allow_methods(tower_http::cors::Any)
             .allow_headers(tower_http::cors::Any);
         if origin.is_empty() {
-            warn!("CORS_ORIGIN not set — allowing all origins. Set CORS_ORIGIN to restrict access.");
+            warn!(
+                "CORS_ORIGIN not set — allowing all origins. Set CORS_ORIGIN to restrict access."
+            );
             layer.allow_origin(tower_http::cors::Any)
         } else {
             let allowed: Vec<AxumHeaderValue> = origin
@@ -502,7 +552,10 @@ async fn main() {
         .merge(routes::modules::router(app_state.clone()))
         .merge(routes::custom_tabs::router(app_state.clone()))
         .merge(routes::advanced::router(app_state.clone()))
-        .layer(middleware::from_fn_with_state(app_state.clone(), auth_middleware));
+        .layer(middleware::from_fn_with_state(
+            app_state.clone(),
+            auth_middleware,
+        ));
 
     // Serve the built frontend from the same process (single-container setup).
     // Unknown paths fall back to index.html for client-side routing.

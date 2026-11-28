@@ -15,8 +15,8 @@ use crate::modules::github_cache;
 use crate::modules::registry;
 use crate::state::AppState;
 
-use sha2::Digest;
 use redis::AsyncCommands;
+use sha2::Digest;
 
 /// In-memory cache for configured registries — avoids DB query on every
 /// store page load. Invalidated when registries are added/removed.
@@ -77,7 +77,9 @@ pub async fn configured_registries(state: &AppState) -> Result<Vec<(i32, String,
         if let Ok(cached) = tokio::time::timeout(
             std::time::Duration::from_millis(200),
             conn.get::<_, Option<String>>(rkey),
-        ).await {
+        )
+        .await
+        {
             if let Ok(Some(json_str)) = cached {
                 if let Ok(regs) = serde_json::from_str::<Vec<(i32, String, bool)>>(&json_str) {
                     // Populate in-memory cache
@@ -95,7 +97,10 @@ pub async fn configured_registries(state: &AppState) -> Result<Vec<(i32, String,
 
     if let Some(ref pg) = state.pg {
         let rows = pg
-            .query("SELECT id, url FROM module_registries WHERE url <> $1 ORDER BY id", &[&default_url])
+            .query(
+                "SELECT id, url FROM module_registries WHERE url <> $1 ORDER BY id",
+                &[&default_url],
+            )
             .await
             .map_err(|e| ApiError::InternalError(e.to_string()))?;
         for r in rows {
@@ -112,7 +117,8 @@ pub async fn configured_registries(state: &AppState) -> Result<Vec<(i32, String,
             let _ = tokio::time::timeout(
                 std::time::Duration::from_millis(100),
                 conn.set_ex::<_, _, ()>(rkey, json_str, 300),
-            ).await;
+            )
+            .await;
         }
     }
 
@@ -130,7 +136,8 @@ pub async fn invalidate_registries_cache(state: &AppState) {
         let _ = tokio::time::timeout(
             std::time::Duration::from_millis(100),
             conn.del::<_, ()>("registries:list"),
-        ).await;
+        )
+        .await;
     }
 }
 
@@ -147,7 +154,9 @@ async fn store_listing(State(state): State<AppState>) -> Result<Json<Value>, Api
         if let Ok(cached) = tokio::time::timeout(
             std::time::Duration::from_millis(200),
             conn.get::<_, Option<String>>(store_cache_key()),
-        ).await {
+        )
+        .await
+        {
             if let Ok(Some(json_str)) = cached {
                 if let Ok(val) = serde_json::from_str::<Value>(&json_str) {
                     return Ok(Json(val));
@@ -165,7 +174,8 @@ async fn store_listing(State(state): State<AppState>) -> Result<Json<Value>, Api
             let _ = tokio::time::timeout(
                 std::time::Duration::from_millis(200),
                 conn.set_ex::<_, _, ()>(store_cache_key(), json_str, STORE_CACHE_TTL),
-            ).await;
+            )
+            .await;
         }
     }
 
@@ -173,7 +183,10 @@ async fn store_listing(State(state): State<AppState>) -> Result<Json<Value>, Api
 }
 
 async fn build_store_listing(state: &AppState) -> Result<Value, ApiError> {
-    let pg = state.pg.as_ref().ok_or(ApiError::InternalError("database unavailable".into()))?;
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or(ApiError::InternalError("database unavailable".into()))?;
     let installed_rows = pg
         .query("SELECT id, version FROM modules", &[])
         .await
@@ -191,7 +204,10 @@ async fn build_store_listing(state: &AppState) -> Result<Value, ApiError> {
         let url = url.clone();
         let redis = state.redis.clone();
         idx_join.spawn(async move {
-            (url.clone(), registry::fetch_index_cached(&url, &redis).await)
+            (
+                url.clone(),
+                registry::fetch_index_cached(&url, &redis).await,
+            )
         });
     }
     let mut idx_results: Vec<(String, Result<registry::RegistryIndex, String>)> = Vec::new();
@@ -273,11 +289,15 @@ async fn refresh_store(
                     let _ = tokio::time::timeout(
                         std::time::Duration::from_millis(200),
                         conn.set_ex::<_, _, ()>(
-                            &format!("registry:index:{}", hex::encode(sha2::Sha256::digest(url.as_bytes()))),
+                            &format!(
+                                "registry:index:{}",
+                                hex::encode(sha2::Sha256::digest(url.as_bytes()))
+                            ),
                             json_str,
                             300,
                         ),
-                    ).await;
+                    )
+                    .await;
                 }
             }
             for m in &index.modules {
@@ -306,7 +326,8 @@ async fn refresh_store(
             let _ = tokio::time::timeout(
                 std::time::Duration::from_millis(200),
                 conn.set_ex::<_, _, ()>(store_cache_key(), json_str, STORE_CACHE_TTL),
-            ).await;
+            )
+            .await;
         }
     }
 
@@ -320,7 +341,8 @@ pub async fn invalidate_store_cache(state: &AppState) {
         let _ = tokio::time::timeout(
             std::time::Duration::from_millis(200),
             conn.del::<_, ()>(store_cache_key()),
-        ).await;
+        )
+        .await;
     }
 }
 
@@ -394,7 +416,10 @@ async fn discover_registry(
     // For GitHub repos, try main first, then master as fallback.
     // For direct .json URLs and generic URLs, try all candidates at once.
     let github_repo = if parsed.host_str() == Some("github.com") {
-        let segments: Vec<&str> = parsed.path_segments().map(|c| c.collect()).unwrap_or_default();
+        let segments: Vec<&str> = parsed
+            .path_segments()
+            .map(|c| c.collect())
+            .unwrap_or_default();
         if segments.len() >= 2 {
             Some((segments[0], segments[1].trim_end_matches(".git")))
         } else {
@@ -485,7 +510,11 @@ async fn fetch_candidates(
     while let Some(res) = join_set.join_next().await {
         if let Ok(Some((url, is_valid, data))) = res {
             if is_valid {
-                let modules = data.get("modules").and_then(|m| m.as_array()).cloned().unwrap_or_default();
+                let modules = data
+                    .get("modules")
+                    .and_then(|m| m.as_array())
+                    .cloned()
+                    .unwrap_or_default();
                 found.push(json!({
                     "url": url,
                     "modules": modules,
@@ -524,7 +553,13 @@ async fn add_registry(
     Json(body): Json<AddRegistryBody>,
 ) -> Result<Json<Value>, ApiError> {
     mgmt_rate_limit(&state, &headers)?;
-    let raw_url = body.url.trim().trim_matches('"').trim_matches('\'').trim().to_string();
+    let raw_url = body
+        .url
+        .trim()
+        .trim_matches('"')
+        .trim_matches('\'')
+        .trim()
+        .to_string();
     // If no scheme is given, prepend https://
     let url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
         raw_url
@@ -533,7 +568,9 @@ async fn add_registry(
     };
     let default_url = registry::default_registry_url();
     if url == default_url {
-        return Err(ApiError::BadRequest("This URL is already active as the default registry".into()));
+        return Err(ApiError::BadRequest(
+            "This URL is already active as the default registry".into(),
+        ));
     }
     let parsed = reqwest::Url::parse(&url)
         .map_err(|e| ApiError::BadRequest(format!("invalid registry url: {e}")))?;
@@ -545,7 +582,10 @@ async fn add_registry(
         .await
         .map_err(|e| ApiError::BadRequest(format!("registry index check failed: {e}")))?;
 
-    let pg = state.pg.as_ref().ok_or(ApiError::InternalError("database unavailable".into()))?;
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or(ApiError::InternalError("database unavailable".into()))?;
     let row = pg
         .query_one(
             "INSERT INTO module_registries(url, is_default) VALUES($1, FALSE)
@@ -557,7 +597,14 @@ async fn add_registry(
     let id: i32 = row.get(0);
 
     let actor = actor_from_headers(&state, &headers).await;
-    audit(&state, &actor, "registry_added", None, json!({ "url": url })).await;
+    audit(
+        &state,
+        &actor,
+        "registry_added",
+        None,
+        json!({ "url": url }),
+    )
+    .await;
 
     // Invalidate caches so the new registry shows up immediately
     invalidate_store_cache(&state).await;
@@ -573,11 +620,19 @@ async fn remove_registry(
 ) -> Result<Json<Value>, ApiError> {
     mgmt_rate_limit(&state, &headers)?;
     if id == 0 {
-        return Err(ApiError::BadRequest("Cannot remove the default registry".into()));
+        return Err(ApiError::BadRequest(
+            "Cannot remove the default registry".into(),
+        ));
     }
-    let pg = state.pg.as_ref().ok_or(ApiError::InternalError("database unavailable".into()))?;
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or(ApiError::InternalError("database unavailable".into()))?;
     let row = pg
-        .query_opt("DELETE FROM module_registries WHERE id = $1 RETURNING url", &[&id])
+        .query_opt(
+            "DELETE FROM module_registries WHERE id = $1 RETURNING url",
+            &[&id],
+        )
         .await
         .map_err(|e| ApiError::InternalError(e.to_string()))?;
     let Some(row) = row else {
@@ -586,7 +641,14 @@ async fn remove_registry(
     let url: String = row.get(0);
 
     let actor = actor_from_headers(&state, &headers).await;
-    audit(&state, &actor, "registry_removed", None, json!({ "url": url })).await;
+    audit(
+        &state,
+        &actor,
+        "registry_removed",
+        None,
+        json!({ "url": url }),
+    )
+    .await;
 
     // Invalidate caches so the removed registry disappears immediately
     registry::invalidate_index_cache(&url, &state.redis).await;

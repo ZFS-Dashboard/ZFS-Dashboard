@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use serde_json::Value;
-use tracing::{info, warn, debug};
+use tracing::{debug, info, warn};
 
 use super::manifest::Manifest;
 use super::net::hosts_from_config_urls;
@@ -37,9 +37,16 @@ fn load_wasm_from_disk(module_id: &str) -> Result<Vec<u8>, String> {
 
 /// Executes one run of an installed module and records it in `module_runs`.
 /// Returns the run id together with the outcome.
-pub async fn execute_module(state: &AppState, module_id: &str, trigger: &str) -> Result<(i64, RunOutcome), String> {
+pub async fn execute_module(
+    state: &AppState,
+    module_id: &str,
+    trigger: &str,
+) -> Result<(i64, RunOutcome), String> {
     let pg = state.pg.as_ref().ok_or("database unavailable")?;
-    let runtime = state.module_runtime.as_ref().ok_or("module runtime unavailable")?;
+    let runtime = state
+        .module_runtime
+        .as_ref()
+        .ok_or("module runtime unavailable")?;
     let master_key = state.master_key;
 
     let row = pg
@@ -54,9 +61,11 @@ pub async fn execute_module(state: &AppState, module_id: &str, trigger: &str) ->
         .ok_or_else(|| format!("module {module_id:?} is not installed"))?;
 
     let manifest_json: Value = row.get(0);
-    let manifest: Manifest =
-        serde_json::from_value(manifest_json).map_err(|e| format!("stored manifest invalid: {e}"))?;
-    let mut config: Value = row.get::<_, Option<Value>>(2).unwrap_or_else(|| serde_json::json!({}));
+    let manifest: Manifest = serde_json::from_value(manifest_json)
+        .map_err(|e| format!("stored manifest invalid: {e}"))?;
+    let mut config: Value = row
+        .get::<_, Option<Value>>(2)
+        .unwrap_or_else(|| serde_json::json!({}));
     if let Some(obj) = config.as_object_mut() {
         for field in &manifest.config_schema {
             if field.field_type != "secret" && !obj.contains_key(&field.key) {
@@ -77,7 +86,10 @@ pub async fn execute_module(state: &AppState, module_id: &str, trigger: &str) ->
     // Check if the manifest has any secret fields. If not, we don't need
     // to decrypt the blob at all — and if decryption fails (e.g. master key
     // changed after restart), we can safely ignore stale secrets.
-    let has_secret_fields = manifest.config_schema.iter().any(|f| f.field_type == "secret");
+    let has_secret_fields = manifest
+        .config_schema
+        .iter()
+        .any(|f| f.field_type == "secret");
 
     let secret_values: HashMap<String, String> = match secrets_blob {
         Some(blob) if has_secret_fields => {
@@ -106,13 +118,19 @@ pub async fn execute_module(state: &AppState, module_id: &str, trigger: &str) ->
     // Checks both the public config and the decrypted secrets.
     let mut missing: Vec<String> = Vec::new();
     for field in &manifest.config_schema {
-        if !field.required { continue; }
+        if !field.required {
+            continue;
+        }
         let is_secret = field.field_type == "secret";
         let value = if is_secret {
             // Secrets are not in the config JSON — check the decrypted map
-            secret_values.get(&field.key).map(|s| s.trim().to_string()).unwrap_or_default()
+            secret_values
+                .get(&field.key)
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default()
         } else {
-            config.get(&field.key)
+            config
+                .get(&field.key)
                 .and_then(|v| v.as_str())
                 .map(|s| s.trim().to_string())
                 .unwrap_or_default()
@@ -127,7 +145,10 @@ pub async fn execute_module(state: &AppState, module_id: &str, trigger: &str) ->
              Please fill them in the module settings before running.",
             missing.join(", ")
         );
-        warn!("module {module_id}: run blocked — missing required fields: {:?}", missing);
+        warn!(
+            "module {module_id}: run blocked — missing required fields: {:?}",
+            missing
+        );
         // Record a failed run in the DB so the user sees it in the history
         let run_id: i64 = pg
             .query_one(
@@ -161,7 +182,10 @@ pub async fn execute_module(state: &AppState, module_id: &str, trigger: &str) ->
     // Fallback: disk file at /app/modules/<id>.wasm (for backward compat).
     let wasm: Vec<u8> = {
         let row = pg
-            .query_opt("SELECT wasm_bytes FROM modules WHERE id = $1", &[&module_id])
+            .query_opt(
+                "SELECT wasm_bytes FROM modules WHERE id = $1",
+                &[&module_id],
+            )
             .await
             .map_err(|e| format!("db error: {e}"))?;
         if let Some(row) = row {
@@ -280,7 +304,11 @@ fn validated_interval(secs: u64) -> Result<Schedule, String> {
 }
 
 /// Whether a module is due, given its schedule and the last run start.
-pub fn is_due(schedule: &Schedule, last_run: Option<chrono::DateTime<chrono::Utc>>, now: chrono::DateTime<chrono::Utc>) -> bool {
+pub fn is_due(
+    schedule: &Schedule,
+    last_run: Option<chrono::DateTime<chrono::Utc>>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> bool {
     match (schedule, last_run) {
         (_, None) => true,
         (Schedule::IntervalSecs(secs), Some(last)) => {
@@ -301,16 +329,28 @@ mod tests {
 
     #[test]
     fn parses_interval_forms() {
-        assert!(matches!(parse_schedule("300"), Ok(Schedule::IntervalSecs(300))));
-        assert!(matches!(parse_schedule("5m"), Ok(Schedule::IntervalSecs(300))));
-        assert!(matches!(parse_schedule("2h"), Ok(Schedule::IntervalSecs(7200))));
+        assert!(matches!(
+            parse_schedule("300"),
+            Ok(Schedule::IntervalSecs(300))
+        ));
+        assert!(matches!(
+            parse_schedule("5m"),
+            Ok(Schedule::IntervalSecs(300))
+        ));
+        assert!(matches!(
+            parse_schedule("2h"),
+            Ok(Schedule::IntervalSecs(7200))
+        ));
         assert!(parse_schedule("10").is_err()); // below minimum
         assert!(parse_schedule("nonsense").is_err());
     }
 
     #[test]
     fn parses_cron() {
-        assert!(matches!(parse_schedule("0 0 * * * *"), Ok(Schedule::Cron(_))));
+        assert!(matches!(
+            parse_schedule("0 0 * * * *"),
+            Ok(Schedule::Cron(_))
+        ));
     }
 
     #[test]

@@ -10,8 +10,7 @@
 use std::sync::LazyLock;
 use tokio::sync::RwLock;
 
-static GITHUB_TOKEN: LazyLock<RwLock<Option<String>>> =
-    LazyLock::new(|| RwLock::new(None));
+static GITHUB_TOKEN: LazyLock<RwLock<Option<String>>> = LazyLock::new(|| RwLock::new(None));
 
 /// Initialize the token from env var or DB. Called once at startup.
 pub async fn init(pg: Option<&tokio_postgres::Client>) {
@@ -28,7 +27,10 @@ pub async fn init(pg: Option<&tokio_postgres::Client>) {
     // Fall back to DB
     if let Some(pg) = pg {
         if let Ok(row) = pg
-            .query_opt("SELECT value FROM app_settings WHERE key = 'github_token'", &[])
+            .query_opt(
+                "SELECT value FROM app_settings WHERE key = 'github_token'",
+                &[],
+            )
             .await
         {
             if let Some(r) = row {
@@ -55,7 +57,11 @@ pub async fn get() -> Option<String> {
 /// Updates the token (called from settings API). Also persists to DB.
 pub async fn set(token: &str, pg: Option<&tokio_postgres::Client>) -> Result<(), String> {
     let token = token.trim().to_string();
-    *GITHUB_TOKEN.write().await = if token.is_empty() { None } else { Some(token.clone()) };
+    *GITHUB_TOKEN.write().await = if token.is_empty() {
+        None
+    } else {
+        Some(token.clone())
+    };
 
     if let Some(pg) = pg {
         pg.execute(
@@ -73,5 +79,7 @@ pub async fn set(token: &str, pg: Option<&tokio_postgres::Client>) -> Result<(),
 /// Builds the Authorization header value if a token is set.
 /// Returns `("Authorization", "Bearer <token>")` or `None`.
 pub async fn auth_header() -> Option<(String, String)> {
-    get().await.map(|t| ("Authorization".to_string(), format!("Bearer {t}")))
+    get()
+        .await
+        .map(|t| ("Authorization".to_string(), format!("Bearer {t}")))
 }

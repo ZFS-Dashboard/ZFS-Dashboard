@@ -36,7 +36,10 @@ pub fn check_allowlist(url: &str, allowlist: &[String]) -> Result<reqwest::Url, 
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err(format!("scheme {:?} not allowed", parsed.scheme()));
     }
-    let host = parsed.host_str().ok_or("url has no host")?.to_ascii_lowercase();
+    let host = parsed
+        .host_str()
+        .ok_or("url has no host")?
+        .to_ascii_lowercase();
     let port = parsed.port_or_known_default().ok_or("url has no port")?;
     let is_default_port = parsed.port().is_none();
 
@@ -69,8 +72,11 @@ pub async fn reject_dangerous_ip(url: &reqwest::Url) -> Result<(), String> {
 
     let dangerous = |ip: &IpAddr| match ip {
         IpAddr::V4(v4) => {
-            v4.is_loopback() || v4.is_link_local() || v4.is_unspecified()
-                || v4.is_broadcast() || v4.is_multicast()
+            v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
         }
         IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified() || v6.is_multicast(),
     };

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio_postgres::Client;
-use tracing::{info, warn, debug};
+use tracing::{debug, info, warn};
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder};
 
@@ -39,7 +39,10 @@ impl Default for RunLimits {
 }
 
 fn default_env<T: std::str::FromStr + Copy>(var: &str, fallback: T) -> T {
-    std::env::var(var).ok().and_then(|v| v.parse().ok()).unwrap_or(fallback)
+    std::env::var(var)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(fallback)
 }
 
 const MAX_HTTP_REQUESTS_PER_RUN: u32 = 32;
@@ -115,7 +118,9 @@ impl HostState {
     ) -> Result<HttpResponse, String> {
         self.http_requests += 1;
         if self.http_requests > MAX_HTTP_REQUESTS_PER_RUN {
-            return Err(format!("request limit ({MAX_HTTP_REQUESTS_PER_RUN}) exceeded"));
+            return Err(format!(
+                "request limit ({MAX_HTTP_REQUESTS_PER_RUN}) exceeded"
+            ));
         }
         let parsed = net::check_allowlist(&url, &self.ctx.allowlist)?;
         net::reject_dangerous_ip(&parsed).await?;
@@ -135,10 +140,16 @@ impl HostState {
         if let Some(body) = body {
             request = request.body(body);
         }
-        let response = request.send().await.map_err(|e| format!("request failed: {e}"))?;
+        let response = request
+            .send()
+            .await
+            .map_err(|e| format!("request failed: {e}"))?;
         let status = response.status().as_u16();
         if status >= 400 {
-            warn!("module {}: {} {} → HTTP {}", self.ctx.module_id, method_str, url, status);
+            warn!(
+                "module {}: {} {} → HTTP {}",
+                self.ctx.module_id, method_str, url, status
+            );
         }
 
         let mut buf = Vec::new();
@@ -162,7 +173,8 @@ impl Host for HostState {
         url: String,
         headers: Vec<(String, String)>,
     ) -> Result<HttpResponse, String> {
-        self.do_request(reqwest::Method::GET, url, headers, None).await
+        self.do_request(reqwest::Method::GET, url, headers, None)
+            .await
     }
 
     async fn http_request(
@@ -293,8 +305,8 @@ impl ModuleRuntime {
         ctx: ModuleCtx,
         limits: &RunLimits,
     ) -> Result<RunOutcome, String> {
-        let component =
-            Component::new(&self.engine, wasm).map_err(|e| format!("component compile failed: {e}"))?;
+        let component = Component::new(&self.engine, wasm)
+            .map_err(|e| format!("component compile failed: {e}"))?;
 
         let mut linker: Linker<HostState> = Linker::new(&self.engine);
         Module::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)
@@ -334,7 +346,8 @@ impl ModuleRuntime {
         // Epoch deadline + fuel already bound the run; the outer timeout is a
         // backstop in case a host call (HTTP, DB) hangs past the deadline.
         let backstop = limits.timeout + Duration::from_secs(20);
-        let result = tokio::time::timeout(backstop, instance.call_run(&mut store, &config_json)).await;
+        let result =
+            tokio::time::timeout(backstop, instance.call_run(&mut store, &config_json)).await;
 
         let state = store.into_data();
         match result {

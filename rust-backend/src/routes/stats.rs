@@ -1,4 +1,8 @@
-use axum::{extract::{Path, State}, routing::get, Json, Router};
+use axum::{
+    extract::{Path, State},
+    routing::get,
+    Json, Router,
+};
 use redis::AsyncCommands;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -25,30 +29,34 @@ async fn get_server_time() -> Json<Value> {
 }
 
 fn parse_arc_stats(raw: &str) -> (f64, i64, i64, i64, i64) {
-    let mut hits:      u64 = 0;
-    let mut misses:    u64 = 0;
-    let mut arc_size:  i64 = 0;
+    let mut hits: u64 = 0;
+    let mut misses: u64 = 0;
+    let mut arc_size: i64 = 0;
     let mut meta_used: i64 = 0;
-    let mut target:    i64 = 0;
+    let mut target: i64 = 0;
 
     for line in raw.lines() {
         let parts: Vec<&str> = line.split_whitespace().collect();
         if parts.len() >= 3 {
             match parts[0] {
-                "hits"          => hits      = parts[2].parse().unwrap_or(0),
-                "misses"        => misses    = parts[2].parse().unwrap_or(0),
-                "size"          => arc_size  = parts[2].parse().unwrap_or(0),
+                "hits" => hits = parts[2].parse().unwrap_or(0),
+                "misses" => misses = parts[2].parse().unwrap_or(0),
+                "size" => arc_size = parts[2].parse().unwrap_or(0),
                 "arc_meta_used" => meta_used = parts[2].parse().unwrap_or(0),
-                "c"             => target    = parts[2].parse().unwrap_or(0),
+                "c" => target = parts[2].parse().unwrap_or(0),
                 _ => {}
             }
         }
     }
 
     let total = hits + misses;
-    let hit_ratio = if total > 0 { (hits as f64 / total as f64) * 100.0 } else { 0.0 };
+    let hit_ratio = if total > 0 {
+        (hits as f64 / total as f64) * 100.0
+    } else {
+        0.0
+    };
     let data_size = (arc_size - meta_used).max(0);
-    
+
     (hit_ratio, arc_size, meta_used, data_size, target)
 }
 
@@ -62,8 +70,8 @@ fn parse_loadavg(raw: &str) -> [f64; 3] {
 }
 
 fn parse_meminfo(raw: &str) -> (i64, i64, i64) {
-    let mut total:     i64 = 0;
-    let mut free:      i64 = 0;
+    let mut total: i64 = 0;
+    let mut free: i64 = 0;
     let mut available: i64 = 0;
 
     for line in raw.lines() {
@@ -71,8 +79,8 @@ fn parse_meminfo(raw: &str) -> (i64, i64, i64) {
         if parts.len() >= 2 {
             let value: i64 = parts[1].parse::<i64>().unwrap_or(0) * 1024;
             match parts[0] {
-                "MemTotal:"     => total     = value,
-                "MemFree:"      => free      = value,
+                "MemTotal:" => total = value,
+                "MemFree:" => free = value,
                 "MemAvailable:" => available = value,
                 _ => {}
             }
@@ -98,7 +106,7 @@ fn read_cpu_jiffies() -> (u64, u64) {
             let irq = vals.get(5).copied().unwrap_or(0);
             let softirq = vals.get(6).copied().unwrap_or(0);
             let steal = vals.get(7).copied().unwrap_or(0);
-            
+
             // Do not sum all values because guest (8) and guest_nice (9) are already included in user and nice.
             let total = user + nice + system + idle + iowait + irq + softirq + steal;
             let idle_time = idle + iowait;
@@ -114,8 +122,9 @@ async fn get_system_stats(State(state): State<AppState>) -> Result<Json<Value>, 
         let mut conn = redis_conn.clone();
         let cached = tokio::time::timeout(
             std::time::Duration::from_millis(500),
-            conn.get::<_, Option<String>>("zfs:system-stats")
-        ).await;
+            conn.get::<_, Option<String>>("zfs:system-stats"),
+        )
+        .await;
         if let Ok(Ok(Some(hit))) = cached {
             if let Ok(val) = serde_json::from_str::<Value>(&hit) {
                 return Ok(Json(val));
@@ -135,10 +144,10 @@ async fn get_system_stats(State(state): State<AppState>) -> Result<Json<Value>, 
         0.0
     };
 
-    let arc_raw     = std::fs::read_to_string("/proc/spl/kstat/zfs/arcstats").unwrap_or_default();
+    let arc_raw = std::fs::read_to_string("/proc/spl/kstat/zfs/arcstats").unwrap_or_default();
     let loadavg_raw = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
     let meminfo_raw = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
-    let uptime_raw  = std::fs::read_to_string("/proc/uptime").unwrap_or_default();
+    let uptime_raw = std::fs::read_to_string("/proc/uptime").unwrap_or_default();
 
     let (arc_hit_ratio, arc_size, arc_meta, arc_data, arc_target) = parse_arc_stats(&arc_raw);
     let cpu_load = parse_loadavg(&loadavg_raw);
@@ -152,19 +161,27 @@ async fn get_system_stats(State(state): State<AppState>) -> Result<Json<Value>, 
 
     let uptime_formatted = {
         let s = uptime_secs as u64;
-        let days  = s / 86400;
+        let days = s / 86400;
         let hours = (s % 86400) / 3600;
-        let mins  = (s % 3600) / 60;
-        if days > 0       { format!("{days}d {hours}h {mins}m") }
-        else if hours > 0 { format!("{hours}h {mins}m") }
-        else              { format!("{mins}m") }
+        let mins = (s % 3600) / 60;
+        if days > 0 {
+            format!("{days}d {hours}h {mins}m")
+        } else if hours > 0 {
+            format!("{hours}h {mins}m")
+        } else {
+            format!("{mins}m")
+        }
     };
 
     // ZFS version (prefer kernel module version over container userland version)
     let mut zfs_version = std::fs::read_to_string("/sys/module/zfs/version")
         .map(|s| {
             let v = s.trim();
-            if v.starts_with("zfs-") { v.to_string() } else { format!("zfs-{}", v) }
+            if v.starts_with("zfs-") {
+                v.to_string()
+            } else {
+                format!("zfs-{}", v)
+            }
         })
         .unwrap_or_default();
 
@@ -178,7 +195,12 @@ async fn get_system_stats(State(state): State<AppState>) -> Result<Json<Value>, 
                 out.lines()
                     .find(|l| l.contains("zfs-kmod-"))
                     .or_else(|| out.lines().next())
-                    .map(|l| l.trim().strip_prefix("zfs-kmod-").map(|s| format!("zfs-{}", s)).unwrap_or_else(|| l.trim().to_string()))
+                    .map(|l| {
+                        l.trim()
+                            .strip_prefix("zfs-kmod-")
+                            .map(|s| format!("zfs-{}", s))
+                            .unwrap_or_else(|| l.trim().to_string())
+                    })
                     .unwrap_or_else(|| "unknown".to_string())
             })
             .unwrap_or_else(|_| "unavailable".to_string());
@@ -211,8 +233,9 @@ async fn get_system_stats(State(state): State<AppState>) -> Result<Json<Value>, 
         if let Ok(json_str) = serde_json::to_string(&result) {
             let _ = tokio::time::timeout(
                 std::time::Duration::from_millis(500),
-                conn.set_ex::<_, _, ()>("zfs:system-stats", json_str, 3u64)
-            ).await;
+                conn.set_ex::<_, _, ()>("zfs:system-stats", json_str, 3u64),
+            )
+            .await;
         }
     }
 
@@ -234,11 +257,13 @@ async fn find_zfs_disk_info(short_name: &str) -> Option<DiskZfsInfo> {
         .output()
         .await
         .ok()?;
-    if !out.status.success() { return None; }
+    if !out.status.success() {
+        return None;
+    }
 
     let text = String::from_utf8_lossy(&out.stdout);
-    let mut in_config    = false;
-    let mut section      = "data";
+    let mut in_config = false;
+    let mut section = "data";
     let mut current_pool = String::new();
 
     for line in text.lines() {
@@ -247,32 +272,49 @@ async fn find_zfs_disk_info(short_name: &str) -> Option<DiskZfsInfo> {
         // Pool name line (outside config block)
         if let Some(p) = t.strip_prefix("pool:") {
             current_pool = p.trim().to_string();
-            in_config    = false;
-            section      = "data";
+            in_config = false;
+            section = "data";
             continue;
         }
-        if t == "config:" { in_config = true; continue; }
-        if t.starts_with("errors:") { in_config = false; continue; }
-        if !in_config || t.is_empty() { continue; }
+        if t == "config:" {
+            in_config = true;
+            continue;
+        }
+        if t.starts_with("errors:") {
+            in_config = false;
+            continue;
+        }
+        if !in_config || t.is_empty() {
+            continue;
+        }
 
-        if !line.starts_with('\t') { continue; }
+        if !line.starts_with('\t') {
+            continue;
+        }
         let after_tab = &line[1..];
         let leading = after_tab.len() - after_tab.trim_start().len();
 
         // leading=0 inside config: pool name row or section header (spares/cache/logs)
         if leading == 0 {
             let n = t.to_lowercase();
-            section = if n == "spares" { "spare" }
-                      else if n == "cache" { "cache" }
-                      else if n == "logs" || n == "log" { "log" }
-                      else { "data" };  // pool-name row resets to data
+            section = if n == "spares" {
+                "spare"
+            } else if n == "cache" {
+                "cache"
+            } else if n == "logs" || n == "log" {
+                "log"
+            } else {
+                "data"
+            }; // pool-name row resets to data
             continue;
         }
-        if leading < 2 { continue; }
+        if leading < 2 {
+            continue;
+        }
 
         let tokens: Vec<&str> = t.split_whitespace().collect();
-        let raw_name  = tokens.first().copied().unwrap_or("");
-        let state     = tokens.get(1).copied().unwrap_or("ONLINE");
+        let raw_name = tokens.first().copied().unwrap_or("");
+        let state = tokens.get(1).copied().unwrap_or("ONLINE");
         let disk_name = raw_name.strip_prefix("spare-").unwrap_or(raw_name);
 
         let disk_short = if disk_name.starts_with('/') {
@@ -289,8 +331,8 @@ async fn find_zfs_disk_info(short_name: &str) -> Option<DiskZfsInfo> {
         {
             return Some(DiskZfsInfo {
                 state: state.to_string(),
-                role:  section.to_string(),
-                pool:  current_pool.clone(),
+                role: section.to_string(),
+                pool: current_pool.clone(),
             });
         }
     }
@@ -301,7 +343,11 @@ async fn get_smart_data(
     State(state): State<AppState>,
     Path(device): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let dev_path = if device.starts_with('/') { device.clone() } else { format!("/dev/{}", device) };
+    let dev_path = if device.starts_with('/') {
+        device.clone()
+    } else {
+        format!("/dev/{}", device)
+    };
     let cache_key = format!("zfs:smart:{}", device.replace('/', "_"));
 
     // Check Redis cache (TTL 60s)
@@ -309,8 +355,9 @@ async fn get_smart_data(
         let mut conn = redis_conn.clone();
         let cached = tokio::time::timeout(
             std::time::Duration::from_millis(500),
-            conn.get::<_, Option<String>>(&cache_key)
-        ).await;
+            conn.get::<_, Option<String>>(&cache_key),
+        )
+        .await;
         if let Ok(Ok(Some(hit))) = cached {
             if let Ok(val) = serde_json::from_str::<Value>(&hit) {
                 return Ok(Json(val));
@@ -326,10 +373,16 @@ async fn get_smart_data(
         || short_name.starts_with("zram")
         || short_name.starts_with("nbd");
     if is_virtual {
-        let zfs_info  = find_zfs_disk_info(short_name).await;
-        let zfs_state = zfs_info.as_ref().map(|i| i.state.as_str()).unwrap_or("NOT_IN_POOL");
-        let zfs_role  = zfs_info.as_ref().map(|i| i.role.as_str());
-        let zfs_pool  = zfs_info.as_ref().map(|i| i.pool.as_str()).filter(|s| !s.is_empty());
+        let zfs_info = find_zfs_disk_info(short_name).await;
+        let zfs_state = zfs_info
+            .as_ref()
+            .map(|i| i.state.as_str())
+            .unwrap_or("NOT_IN_POOL");
+        let zfs_role = zfs_info.as_ref().map(|i| i.role.as_str());
+        let zfs_pool = zfs_info
+            .as_ref()
+            .map(|i| i.pool.as_str())
+            .filter(|s| !s.is_empty());
         let result = json!({
             "smart_status": { "passed": null },
             "device": { "name": dev_path, "type": "virtual" },
@@ -344,8 +397,9 @@ async fn get_smart_data(
             if let Ok(s) = serde_json::to_string(&result) {
                 let _ = tokio::time::timeout(
                     std::time::Duration::from_millis(500),
-                    conn.set_ex::<_, _, ()>(&cache_key, s, 300u64)
-                ).await;
+                    conn.set_ex::<_, _, ()>(&cache_key, s, 300u64),
+                )
+                .await;
             }
         }
         return Ok(Json(result));
@@ -359,7 +413,9 @@ async fn get_smart_data(
     let mut result = match tokio::time::timeout(
         tokio::time::Duration::from_secs(10),
         smartctl_future,
-    ).await {
+    )
+    .await
+    {
         Ok(Ok(out)) => {
             let json_str = String::from_utf8_lossy(&out.stdout);
             serde_json::from_str::<Value>(&json_str)
@@ -375,14 +431,20 @@ async fn get_smart_data(
     };
 
     // Enrich result with ZFS pool state, role (data/cache/spare/log), and pool name.
-    let zfs_info  = find_zfs_disk_info(short_name).await;
-    let zfs_state = zfs_info.as_ref().map(|i| i.state.as_str()).unwrap_or("NOT_IN_POOL");
-    let zfs_role  = zfs_info.as_ref().map(|i| i.role.as_str());
-    let zfs_pool  = zfs_info.as_ref().map(|i| i.pool.as_str()).filter(|s| !s.is_empty());
+    let zfs_info = find_zfs_disk_info(short_name).await;
+    let zfs_state = zfs_info
+        .as_ref()
+        .map(|i| i.state.as_str())
+        .unwrap_or("NOT_IN_POOL");
+    let zfs_role = zfs_info.as_ref().map(|i| i.role.as_str());
+    let zfs_pool = zfs_info
+        .as_ref()
+        .map(|i| i.pool.as_str())
+        .filter(|s| !s.is_empty());
     if let Value::Object(ref mut map) = result {
         map.insert("zfs_disk_state".to_string(), json!(zfs_state));
-        map.insert("zfs_disk_role".to_string(),  json!(zfs_role));
-        map.insert("zfs_disk_pool".to_string(),  json!(zfs_pool));
+        map.insert("zfs_disk_role".to_string(), json!(zfs_role));
+        map.insert("zfs_disk_pool".to_string(), json!(zfs_pool));
     }
 
     // Cache in Redis with 60s TTL
@@ -391,8 +453,9 @@ async fn get_smart_data(
         if let Ok(json_str) = serde_json::to_string(&result) {
             let set_result = tokio::time::timeout(
                 std::time::Duration::from_millis(500),
-                conn.set_ex::<_, _, ()>(&cache_key, json_str, 60u64)
-            ).await;
+                conn.set_ex::<_, _, ()>(&cache_key, json_str, 60u64),
+            )
+            .await;
             match set_result {
                 Ok(Err(e)) => warn!("Redis SET failed for {cache_key}: {e}"),
                 Err(_) => warn!("Redis SET timed out for {cache_key}"),
@@ -406,14 +469,20 @@ async fn get_smart_data(
 
 async fn list_disks() -> Result<Json<Value>, ApiError> {
     let output = tokio::process::Command::new("lsblk")
-        .args(["-J", "-d", "-o", "NAME,SIZE,TYPE,MODEL,ROTA,TRAN", "--bytes"])
+        .args([
+            "-J",
+            "-d",
+            "-o",
+            "NAME,SIZE,TYPE,MODEL,ROTA,TRAN",
+            "--bytes",
+        ])
         .output()
         .await?;
 
     if output.status.success() {
         let json_str = String::from_utf8_lossy(&output.stdout);
-        let parsed: Value = serde_json::from_str(&json_str)
-            .unwrap_or_else(|_| json!({ "blockdevices": [] }));
+        let parsed: Value =
+            serde_json::from_str(&json_str).unwrap_or_else(|_| json!({ "blockdevices": [] }));
         let filtered = if let Some(devs) = parsed["blockdevices"].as_array() {
             devs.iter()
                 .filter(|d| d["type"].as_str() == Some("disk"))
@@ -431,7 +500,9 @@ async fn list_disks() -> Result<Json<Value>, ApiError> {
 // ── Enriched disk list ────────────────────────────────────────────────────────
 
 fn format_size_human(bytes: u64) -> String {
-    if bytes == 0 { return "0 B".to_string(); }
+    if bytes == 0 {
+        return "0 B".to_string();
+    }
     const UNITS: &[(u64, &str)] = &[
         (1_099_511_627_776, "TB"),
         (1_073_741_824, "GB"),
@@ -441,9 +512,13 @@ fn format_size_human(bytes: u64) -> String {
     for &(threshold, unit) in UNITS {
         if bytes >= threshold {
             let val = bytes as f64 / threshold as f64;
-            return if val >= 100.0 { format!("{:.0} {}", val, unit) }
-                   else if val >= 10.0 { format!("{:.1} {}", val, unit) }
-                   else { format!("{:.2} {}", val, unit) };
+            return if val >= 100.0 {
+                format!("{:.0} {}", val, unit)
+            } else if val >= 10.0 {
+                format!("{:.1} {}", val, unit)
+            } else {
+                format!("{:.2} {}", val, unit)
+            };
         }
     }
     format!("{} B", bytes)
@@ -474,7 +549,16 @@ async fn detect_system_disks() -> std::collections::HashSet<String> {
     // Run lsblk in the host mount namespace so container bind-mounts don't hide
     // real mountpoints like / and /boot.
     let output = tokio::process::Command::new("nsenter")
-        .args(["-t", "1", "-m", "--", "lsblk", "-J", "-o", "NAME,MOUNTPOINTS,TYPE,PKNAME"])
+        .args([
+            "-t",
+            "1",
+            "-m",
+            "--",
+            "lsblk",
+            "-J",
+            "-o",
+            "NAME,MOUNTPOINTS,TYPE,PKNAME",
+        ])
         .output()
         .await;
     let out = match output {
@@ -488,8 +572,12 @@ async fn detect_system_disks() -> std::collections::HashSet<String> {
     if let Some(blockdevices) = json["blockdevices"].as_array() {
         for dev in blockdevices {
             // Only top-level disks (type=disk, pkname=null/absent)
-            if dev["type"].as_str() != Some("disk") { continue; }
-            if dev["pkname"].is_string() { continue; } // has a parent — skip
+            if dev["type"].as_str() != Some("disk") {
+                continue;
+            }
+            if dev["pkname"].is_string() {
+                continue;
+            } // has a parent — skip
             if lsblk_has_system_mount(dev) {
                 let name = dev["name"].as_str().unwrap_or("").to_string();
                 if !name.is_empty() {
@@ -507,8 +595,9 @@ async fn list_enriched_disks(State(state): State<AppState>) -> Result<Json<Value
         let mut conn = redis_conn.clone();
         let cached = tokio::time::timeout(
             std::time::Duration::from_millis(500),
-            conn.get::<_, Option<String>>(KEY)
-        ).await;
+            conn.get::<_, Option<String>>(KEY),
+        )
+        .await;
         if let Ok(Ok(Some(hit))) = cached {
             if let Ok(val) = serde_json::from_str::<Value>(&hit) {
                 return Ok(Json(val));
@@ -523,7 +612,11 @@ async fn list_enriched_disks(State(state): State<AppState>) -> Result<Json<Value
     // Using `zpool status -P` gives full /dev/... paths which we normalize to short
     // kernel names (sda, loop10, nvme0n1) so they match lsblk output.
     let mut disk_pool_map: HashMap<String, String> = HashMap::new();
-    if let Ok(out) = tokio::process::Command::new("zpool").args(["status", "-P"]).output().await {
+    if let Ok(out) = tokio::process::Command::new("zpool")
+        .args(["status", "-P"])
+        .output()
+        .await
+    {
         let text = String::from_utf8_lossy(&out.stdout);
         let mut current_pool = String::new();
         let mut in_config = false;
@@ -536,7 +629,9 @@ async fn list_enriched_disks(State(state): State<AppState>) -> Result<Json<Value
                 in_config = true;
             } else if in_config && (line.starts_with('\t') || line.starts_with("  ")) {
                 let tok = trimmed.split_whitespace().next().unwrap_or("");
-                if tok.is_empty() || tok == "NAME" || tok == current_pool
+                if tok.is_empty()
+                    || tok == "NAME"
+                    || tok == current_pool
                     || ["logs", "cache", "spares", "special", "dedup", "errors:"].contains(&tok)
                 {
                     continue;
@@ -570,8 +665,8 @@ async fn list_enriched_disks(State(state): State<AppState>) -> Result<Json<Value
         .await
         .map_err(|e| ApiError::InternalError(e.to_string()))?;
 
-    let lsblk_json: Value = serde_json::from_slice(&lsblk_out.stdout)
-        .unwrap_or_else(|_| json!({"blockdevices": []}));
+    let lsblk_json: Value =
+        serde_json::from_slice(&lsblk_out.stdout).unwrap_or_else(|_| json!({"blockdevices": []}));
 
     let mut disks: Vec<Value> = Vec::new();
     if let Some(blockdevices) = lsblk_json["blockdevices"].as_array() {
@@ -584,7 +679,9 @@ async fn list_enriched_disks(State(state): State<AppState>) -> Result<Json<Value
             }
 
             let size_bytes = dev["size"].as_u64().unwrap_or(0);
-            if size_bytes == 0 { continue; }
+            if size_bytes == 0 {
+                continue;
+            }
 
             // Model from lsblk, then sysfs fallback for physical disks
             let model_raw = dev["model"].as_str().unwrap_or("").trim().to_string();
@@ -628,8 +725,9 @@ async fn list_enriched_disks(State(state): State<AppState>) -> Result<Json<Value
         if let Ok(json_str) = serde_json::to_string(&result) {
             let set_res = tokio::time::timeout(
                 std::time::Duration::from_millis(500),
-                conn.set_ex::<_, _, ()>(KEY, json_str, 10u64)
-            ).await;
+                conn.set_ex::<_, _, ()>(KEY, json_str, 10u64),
+            )
+            .await;
             if let Err(e) = set_res {
                 warn!("Redis SET timed out or failed for {KEY}: {e:?}");
             }

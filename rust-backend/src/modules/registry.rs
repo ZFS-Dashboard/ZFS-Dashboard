@@ -69,8 +69,12 @@ async fn reject_internal_target(url: &reqwest::Url) -> Result<(), String> {
 
     let is_forbidden = |ip: &IpAddr| match ip {
         IpAddr::V4(v4) => {
-            v4.is_private() || v4.is_loopback() || v4.is_link_local()
-                || v4.is_broadcast() || v4.is_unspecified() || v4.is_documentation()
+            v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_broadcast()
+                || v4.is_unspecified()
+                || v4.is_documentation()
         }
         IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified() || v6.is_multicast(),
     };
@@ -92,7 +96,11 @@ async fn reject_internal_target(url: &reqwest::Url) -> Result<(), String> {
     Ok(())
 }
 
-pub async fn fetch_capped(client: &reqwest::Client, url: &str, cap: usize) -> Result<Vec<u8>, String> {
+pub async fn fetch_capped(
+    client: &reqwest::Client,
+    url: &str,
+    cap: usize,
+) -> Result<Vec<u8>, String> {
     let auth = crate::modules::github_token::auth_header().await;
     let mut current_url = url.to_string();
 
@@ -119,10 +127,9 @@ pub async fn fetch_capped(client: &reqwest::Client, url: &str, cap: usize) -> Re
             }
         }
 
-        let response = request
-            .send()
-            .await
-            .map_err(|_| format!("fetch {current_url} failed: invalid registry URL or connection not possible"))?;
+        let response = request.send().await.map_err(|_| {
+            format!("fetch {current_url} failed: invalid registry URL or connection not possible")
+        })?;
 
         if response.status().is_success() {
             let mut body = Vec::new();
@@ -146,7 +153,8 @@ pub async fn fetch_capped(client: &reqwest::Client, url: &str, cap: usize) -> Re
             if location.starts_with("http://") || location.starts_with("https://") {
                 current_url = location;
             } else {
-                current_url = parsed.join(&location)
+                current_url = parsed
+                    .join(&location)
                     .map(|u| u.to_string())
                     .unwrap_or(location);
             }
@@ -157,12 +165,19 @@ pub async fn fetch_capped(client: &reqwest::Client, url: &str, cap: usize) -> Re
             // fetch + binary download) to avoid GitHub's secondary rate limit.
             let _ = response.text().await; // drain body
             tracing::info!("fetch_capped: got 404, trying GitHub API asset download fallback");
-            if let Some(bytes) = crate::modules::github_cache::download_github_asset(url, &auth, cap).await {
+            if let Some(bytes) =
+                crate::modules::github_cache::download_github_asset(url, &auth, cap).await
+            {
                 return Ok(bytes);
             }
-            return Err(format!("fetch {url} failed: HTTP 404 and API asset download failed"));
+            return Err(format!(
+                "fetch {url} failed: HTTP 404 and API asset download failed"
+            ));
         } else {
-            return Err(format!("fetch {current_url} failed: HTTP {}", response.status()));
+            return Err(format!(
+                "fetch {current_url} failed: HTTP {}",
+                response.status()
+            ));
         }
     }
     Err("too many redirects".into())
@@ -203,7 +218,9 @@ pub async fn fetch_index_cached(
         if let Ok(cached) = tokio::time::timeout(
             std::time::Duration::from_millis(200),
             conn.get::<_, Option<String>>(&key),
-        ).await {
+        )
+        .await
+        {
             if let Ok(Some(json_str)) = cached {
                 if let Ok(index) = serde_json::from_str::<RegistryIndex>(&json_str) {
                     return Ok(index);
@@ -223,7 +240,8 @@ pub async fn fetch_index_cached(
             let _ = tokio::time::timeout(
                 std::time::Duration::from_millis(200),
                 conn.set_ex::<_, _, ()>(&key, json_str, REGISTRY_CACHE_TTL),
-            ).await;
+            )
+            .await;
         }
     }
 
@@ -231,44 +249,38 @@ pub async fn fetch_index_cached(
 }
 
 /// Invalidates the cached registry index for a given URL.
-pub async fn invalidate_index_cache(
-    url: &str,
-    redis: &Option<redis::aio::ConnectionManager>,
-) {
+pub async fn invalidate_index_cache(url: &str, redis: &Option<redis::aio::ConnectionManager>) {
     if let Some(redis) = redis {
         let mut conn = redis.clone();
         let key = registry_cache_key(url);
         let _ = tokio::time::timeout(
             std::time::Duration::from_millis(200),
             conn.del::<_, ()>(&key),
-        ).await;
+        )
+        .await;
     }
 }
 
 /// Invalidates all cached registry indexes.
-pub async fn invalidate_all_index_cache(
-    redis: &Option<redis::aio::ConnectionManager>,
-) {
+pub async fn invalidate_all_index_cache(redis: &Option<redis::aio::ConnectionManager>) {
     if let Some(redis) = redis {
         let mut conn = redis.clone();
         // Use SCAN to find and delete all registry:index:* keys
-        let _ = tokio::time::timeout(
-            std::time::Duration::from_millis(500),
-            async {
-                let keys: Vec<String> = redis::cmd("KEYS")
-                    .arg("registry:index:*")
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(500), async {
+            let keys: Vec<String> = redis::cmd("KEYS")
+                .arg("registry:index:*")
+                .query_async(&mut conn)
+                .await
+                .unwrap_or_default();
+            if !keys.is_empty() {
+                let _: () = redis::cmd("DEL")
+                    .arg(&keys)
                     .query_async(&mut conn)
                     .await
-                    .unwrap_or_default();
-                if !keys.is_empty() {
-                    let _: () = redis::cmd("DEL")
-                        .arg(&keys)
-                        .query_async(&mut conn)
-                        .await
-                        .unwrap_or(());
-                }
-            },
-        ).await;
+                    .unwrap_or(());
+            }
+        })
+        .await;
     }
 }
 

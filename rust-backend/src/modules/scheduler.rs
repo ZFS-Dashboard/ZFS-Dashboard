@@ -42,7 +42,10 @@ async fn get_github_refresh_interval_hours(state: &AppState) -> u64 {
 /// Settings → Security). The interval is re-read from the DB every tick
 /// so changes take effect without restart.
 pub async fn run_module_scheduler(state: AppState) {
-    info!("Module scheduler started (tick {}s)", POLL_INTERVAL.as_secs());
+    info!(
+        "Module scheduler started (tick {}s)",
+        POLL_INTERVAL.as_secs()
+    );
     let mut last_github_refresh: Option<Instant> = None;
     let mut current_interval_secs: u64 = DEFAULT_GITHUB_REFRESH_HOURS * 3600;
     loop {
@@ -55,7 +58,11 @@ pub async fn run_module_scheduler(state: AppState) {
         let new_hours = get_github_refresh_interval_hours(&state).await;
         let new_secs = new_hours * 3600;
         if new_secs != current_interval_secs {
-            info!("GitHub refresh interval changed: {}h → {}h", current_interval_secs / 3600, new_hours);
+            info!(
+                "GitHub refresh interval changed: {}h → {}h",
+                current_interval_secs / 3600,
+                new_hours
+            );
             current_interval_secs = new_secs;
             // Force refresh on next check by resetting last_github_refresh
             last_github_refresh = None;
@@ -110,11 +117,16 @@ async fn refresh_github_cache(state: &AppState) {
     // Also invalidate and rebuild the store listing cache
     crate::routes::module_store::invalidate_store_cache(state).await;
 
-    info!("GitHub cache + registry indexes refreshed ({} repos)", repo_urls.len());
+    info!(
+        "GitHub cache + registry indexes refreshed ({} repos)",
+        repo_urls.len()
+    );
 }
 
 async fn tick(state: &AppState) -> Result<(), String> {
-    let Some(pg) = state.pg.as_ref() else { return Ok(()) };
+    let Some(pg) = state.pg.as_ref() else {
+        return Ok(());
+    };
 
     let rows = pg
         .query(

@@ -3,22 +3,43 @@ use tokio::process::Command;
 use tracing::debug;
 
 const ALLOWED_ZFS: &[&str] = &[
-    "list", "create", "destroy", "get", "set", "snapshot", "rollback", "clone",
-    "rename", "mount", "unmount", "send", "recv", "diff", "upgrade", "allow",
-    "unallow", "hold", "release", "inherit", "promote",
+    "list", "create", "destroy", "get", "set", "snapshot", "rollback", "clone", "rename", "mount",
+    "unmount", "send", "recv", "diff", "upgrade", "allow", "unallow", "hold", "release", "inherit",
+    "promote",
 ];
 
 const ALLOWED_ZPOOL: &[&str] = &[
-    "list", "status", "create", "destroy", "export", "import", "scrub", "history",
-    "iostat", "upgrade", "online", "offline", "replace", "remove", "add", "split",
-    "attach", "detach", "events", "labelclear", "get", "set",
+    "list",
+    "status",
+    "create",
+    "destroy",
+    "export",
+    "import",
+    "scrub",
+    "history",
+    "iostat",
+    "upgrade",
+    "online",
+    "offline",
+    "replace",
+    "remove",
+    "add",
+    "split",
+    "attach",
+    "detach",
+    "events",
+    "labelclear",
+    "get",
+    "set",
 ];
 
 fn validate_arg(arg: &str) -> Result<(), ApiError> {
     // Note: `{`/`}` are allowed — values like the JSON scrub schedule
     // (`zfsmanager:scrub_schedule={"enabled":true,...}`) must be passable, and
     // args are passed via Command (no shell), so braces are not dangerous.
-    if arg.contains([';', '&', '|', '`', '$', '(', ')', '<', '>', '\n', '\r', '\0']) {
+    if arg.contains([
+        ';', '&', '|', '`', '$', '(', ')', '<', '>', '\n', '\r', '\0',
+    ]) {
         return Err(ApiError::BadRequest("Invalid character in argument".into()));
     }
     if arg.contains("..") {
@@ -31,7 +52,10 @@ fn validate_arg(arg: &str) -> Result<(), ApiError> {
 pub async fn zfs(args: &[&str]) -> Result<String, ApiError> {
     if let Some(subcmd) = args.first() {
         if !ALLOWED_ZFS.contains(subcmd) {
-            return Err(ApiError::BadRequest(format!("zfs subcommand '{}' is not allowed", subcmd)));
+            return Err(ApiError::BadRequest(format!(
+                "zfs subcommand '{}' is not allowed",
+                subcmd
+            )));
         }
     }
     for arg in args {
@@ -44,7 +68,10 @@ pub async fn zfs(args: &[&str]) -> Result<String, ApiError> {
 pub async fn zpool(args: &[&str]) -> Result<String, ApiError> {
     if let Some(subcmd) = args.first() {
         if !ALLOWED_ZPOOL.contains(subcmd) {
-            return Err(ApiError::BadRequest(format!("zpool subcommand '{}' is not allowed", subcmd)));
+            return Err(ApiError::BadRequest(format!(
+                "zpool subcommand '{}' is not allowed",
+                subcmd
+            )));
         }
     }
     for arg in args {
@@ -92,7 +119,6 @@ pub async fn command(bin: &str, args: &[&str]) -> Result<String, ApiError> {
     }
 }
 
-
 pub fn validate_zfs_name(name: &str, kind: &str) -> Result<(), ApiError> {
     if name.is_empty() {
         return Err(ApiError::BadRequest(format!("{kind} name cannot be empty")));
@@ -101,8 +127,13 @@ pub fn validate_zfs_name(name: &str, kind: &str) -> Result<(), ApiError> {
         return Err(ApiError::BadRequest(format!("{kind} name too long")));
     }
     // ZFS names: alphanumeric, -, _, ., :, /, @
-    if !name.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '/' | '@')) {
-        return Err(ApiError::BadRequest(format!("Invalid characters in {kind} name: {name}")));
+    if !name
+        .chars()
+        .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '/' | '@'))
+    {
+        return Err(ApiError::BadRequest(format!(
+            "Invalid characters in {kind} name: {name}"
+        )));
     }
     Ok(())
 }

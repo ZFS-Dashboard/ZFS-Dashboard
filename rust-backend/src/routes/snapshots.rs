@@ -23,16 +23,25 @@ async fn bust_cache(state: &AppState) {
 pub fn router(state: AppState) -> Router {
     Router::new()
         // Collection
-        .route("/api/v1/snapshots", get(list_snapshots).post(create_snapshot))
+        .route(
+            "/api/v1/snapshots",
+            get(list_snapshots).post(create_snapshot),
+        )
         // Single item
-        .route("/api/v1/snapshots/*name", get(get_snapshot).delete(destroy_snapshot))
+        .route(
+            "/api/v1/snapshots/*name",
+            get(get_snapshot).delete(destroy_snapshot),
+        )
         // Actions – snapshot name in request body
         .route("/api/v1/snapshots/rollback", post(rollback))
-        .route("/api/v1/snapshots/clone",    post(clone_snapshot))
-        .route("/api/v1/snapshots/hold",     post(add_hold).delete(release_hold))
-        .route("/api/v1/snapshots/holds",    get(list_holds))
-        .route("/api/v1/snapshots/diff",     get(diff_snapshot))
-        .route("/api/v1/snapshots/send",     post(send_recv))
+        .route("/api/v1/snapshots/clone", post(clone_snapshot))
+        .route(
+            "/api/v1/snapshots/hold",
+            post(add_hold).delete(release_hold),
+        )
+        .route("/api/v1/snapshots/holds", get(list_holds))
+        .route("/api/v1/snapshots/diff", get(diff_snapshot))
+        .route("/api/v1/snapshots/send", post(send_recv))
         .with_state(state)
 }
 
@@ -94,8 +103,13 @@ async fn list_snapshots(State(state): State<AppState>) -> Result<Json<Value>, Ap
     }
 
     let raw = executor::zfs(&[
-        "list", "-H", "-p", "-t", "snapshot",
-        "-o", "name,used,refer,creation",
+        "list",
+        "-H",
+        "-p",
+        "-t",
+        "snapshot",
+        "-o",
+        "name,used,refer,creation",
     ])
     .await?;
     let snaps: Vec<Value> = raw
@@ -117,19 +131,28 @@ async fn list_snapshots(State(state): State<AppState>) -> Result<Json<Value>, Ap
         let mut conn = redis_conn.clone();
         if let Ok(json_str) = serde_json::to_string(&result) {
             let set_res: redis::RedisResult<()> = conn.set_ex(CACHE_KEY, json_str, CACHE_TTL).await;
-            if let Err(e) = set_res { warn!("Redis SET failed for {CACHE_KEY}: {e}"); }
+            if let Err(e) = set_res {
+                warn!("Redis SET failed for {CACHE_KEY}: {e}");
+            }
         }
     }
     Ok(Json(result))
 }
 
-async fn create_snapshot(State(state): State<AppState>, Json(body): Json<CreateSnapshotBody>) -> Result<Json<Value>, ApiError> {
+async fn create_snapshot(
+    State(state): State<AppState>,
+    Json(body): Json<CreateSnapshotBody>,
+) -> Result<Json<Value>, ApiError> {
     if body.name.is_empty() {
-        return Err(ApiError::BadRequest("'name' is required (e.g. 'tank/data@snap1')".into()));
+        return Err(ApiError::BadRequest(
+            "'name' is required (e.g. 'tank/data@snap1')".into(),
+        ));
     }
     // Snapshot name must contain '@'
     if !body.name.contains('@') {
-        return Err(ApiError::BadRequest("Snapshot name must contain '@' (e.g. 'tank/data@snap1')".into()));
+        return Err(ApiError::BadRequest(
+            "Snapshot name must contain '@' (e.g. 'tank/data@snap1')".into(),
+        ));
     }
     executor::validate_zfs_name(&body.name, "snapshot")?;
     let mut args = vec!["snapshot"];
@@ -139,14 +162,21 @@ async fn create_snapshot(State(state): State<AppState>, Json(body): Json<CreateS
     args.push(&body.name);
     executor::zfs(&args).await?;
     bust_cache(&state).await;
-    Ok(Json(json!({ "message": format!("Snapshot '{}' created", body.name) })))
+    Ok(Json(
+        json!({ "message": format!("Snapshot '{}' created", body.name) }),
+    ))
 }
 
 async fn get_snapshot(Path(name): Path<String>) -> Result<Json<Value>, ApiError> {
     executor::validate_zfs_name(&name, "snapshot")?;
     let raw = executor::zfs(&[
-        "list", "-H", "-p", "-t", "snapshot",
-        "-o", "name,used,refer,creation",
+        "list",
+        "-H",
+        "-p",
+        "-t",
+        "snapshot",
+        "-o",
+        "name,used,refer,creation",
         &name,
     ])
     .await?;
@@ -163,14 +193,22 @@ async fn get_snapshot(Path(name): Path<String>) -> Result<Json<Value>, ApiError>
     })))
 }
 
-async fn destroy_snapshot(State(state): State<AppState>, Path(name): Path<String>) -> Result<Json<Value>, ApiError> {
+async fn destroy_snapshot(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> Result<Json<Value>, ApiError> {
     executor::validate_zfs_name(&name, "snapshot")?;
     executor::zfs(&["destroy", &name]).await?;
     bust_cache(&state).await;
-    Ok(Json(json!({ "message": format!("Snapshot '{name}' destroyed") })))
+    Ok(Json(
+        json!({ "message": format!("Snapshot '{name}' destroyed") }),
+    ))
 }
 
-async fn rollback(State(state): State<AppState>, Json(body): Json<RollbackBody>) -> Result<Json<Value>, ApiError> {
+async fn rollback(
+    State(state): State<AppState>,
+    Json(body): Json<RollbackBody>,
+) -> Result<Json<Value>, ApiError> {
     if body.name.is_empty() {
         return Err(ApiError::BadRequest("'name' is required".into()));
     }
@@ -182,12 +220,16 @@ async fn rollback(State(state): State<AppState>, Json(body): Json<RollbackBody>)
     args.push(&body.name);
     executor::zfs(&args).await?;
     bust_cache(&state).await;
-    Ok(Json(json!({ "message": format!("Rolled back to snapshot '{}'", body.name) })))
+    Ok(Json(
+        json!({ "message": format!("Rolled back to snapshot '{}'", body.name) }),
+    ))
 }
 
 async fn clone_snapshot(Json(body): Json<CloneBody>) -> Result<Json<Value>, ApiError> {
     if body.name.is_empty() || body.target.is_empty() {
-        return Err(ApiError::BadRequest("'name' and 'target' are required".into()));
+        return Err(ApiError::BadRequest(
+            "'name' and 'target' are required".into(),
+        ));
     }
     let mut args = vec!["clone".to_string()];
     args.extend(body.options);
@@ -195,7 +237,9 @@ async fn clone_snapshot(Json(body): Json<CloneBody>) -> Result<Json<Value>, ApiE
     args.push(body.target.clone());
     let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
     executor::zfs(&refs).await?;
-    Ok(Json(json!({ "message": format!("Cloned '{}' -> '{}'", body.name, body.target) })))
+    Ok(Json(
+        json!({ "message": format!("Cloned '{}' -> '{}'", body.name, body.target) }),
+    ))
 }
 
 async fn list_holds(Query(q): Query<NameQuery>) -> Result<Json<Value>, ApiError> {
@@ -220,7 +264,9 @@ async fn add_hold(Json(body): Json<HoldBody>) -> Result<Json<Value>, ApiError> {
         return Err(ApiError::BadRequest("'name' and 'tag' are required".into()));
     }
     executor::zfs(&["hold", &body.tag, &body.name]).await?;
-    Ok(Json(json!({ "message": format!("Hold '{}' added to '{}'", body.tag, body.name) })))
+    Ok(Json(
+        json!({ "message": format!("Hold '{}' added to '{}'", body.tag, body.name) }),
+    ))
 }
 
 async fn release_hold(Json(body): Json<HoldBody>) -> Result<Json<Value>, ApiError> {
@@ -228,7 +274,9 @@ async fn release_hold(Json(body): Json<HoldBody>) -> Result<Json<Value>, ApiErro
         return Err(ApiError::BadRequest("'name' and 'tag' are required".into()));
     }
     executor::zfs(&["release", &body.tag, &body.name]).await?;
-    Ok(Json(json!({ "message": format!("Hold '{}' released from '{}'", body.tag, body.name) })))
+    Ok(Json(
+        json!({ "message": format!("Hold '{}' released from '{}'", body.tag, body.name) }),
+    ))
 }
 
 async fn diff_snapshot(Query(q): Query<NameQuery>) -> Result<Json<Value>, ApiError> {
@@ -239,7 +287,9 @@ async fn diff_snapshot(Query(q): Query<NameQuery>) -> Result<Json<Value>, ApiErr
 
 async fn send_recv(Json(body): Json<SendRecvBody>) -> Result<Json<Value>, ApiError> {
     if body.snapshot.is_empty() || body.destination.is_empty() {
-        return Err(ApiError::BadRequest("'snapshot' and 'destination' are required".into()));
+        return Err(ApiError::BadRequest(
+            "'snapshot' and 'destination' are required".into(),
+        ));
     }
     let mut send_parts = vec!["send".to_string()];
     if body.replicate {
@@ -263,7 +313,9 @@ async fn send_recv(Json(body): Json<SendRecvBody>) -> Result<Json<Value>, ApiErr
         .await?;
 
     if output.status.success() {
-        Ok(Json(json!({ "message": format!("Send/recv '{}' -> '{}' completed", body.snapshot, body.destination) })))
+        Ok(Json(
+            json!({ "message": format!("Send/recv '{}' -> '{}' completed", body.snapshot, body.destination) }),
+        ))
     } else {
         Err(ApiError::CommandFailed {
             stderr: String::from_utf8_lossy(&output.stderr).to_string(),

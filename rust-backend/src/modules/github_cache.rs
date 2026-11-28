@@ -32,7 +32,10 @@ fn mem_fresh(key: &str) -> Option<String> {
 
 fn mem_set(key: &str, val: &str) {
     if let Ok(mut cache) = MEM_CACHE.lock() {
-        cache.insert(key.to_string(), (val.to_string(), std::time::Instant::now()));
+        cache.insert(
+            key.to_string(),
+            (val.to_string(), std::time::Instant::now()),
+        );
     }
 }
 
@@ -57,7 +60,10 @@ pub fn parse_github_repo(url: &str) -> Option<(String, String)> {
     if parsed.host_str() != Some("github.com") {
         return None;
     }
-    let segments: Vec<&str> = parsed.path_segments().map(|c| c.collect()).unwrap_or_default();
+    let segments: Vec<&str> = parsed
+        .path_segments()
+        .map(|c| c.collect())
+        .unwrap_or_default();
     if segments.len() < 2 {
         return None;
     }
@@ -74,7 +80,10 @@ pub fn parse_github_release_download_url(url: &str) -> Option<(String, String, S
     if parsed.host_str() != Some("github.com") {
         return None;
     }
-    let segments: Vec<&str> = parsed.path_segments().map(|c| c.collect()).unwrap_or_default();
+    let segments: Vec<&str> = parsed
+        .path_segments()
+        .map(|c| c.collect())
+        .unwrap_or_default();
     // Expected: [owner, repo, "releases", "download", tag, asset_name]
     if segments.len() != 6 || segments[2] != "releases" || segments[3] != "download" {
         return None;
@@ -120,7 +129,8 @@ pub async fn download_github_asset(
 
     // Step 1: Get release metadata to find the asset ID
     let api_url = format!("https://api.github.com/repos/{owner}/{repo}/releases/tags/{tag}");
-    let mut req = client.get(&api_url)
+    let mut req = client
+        .get(&api_url)
         .header("Accept", "application/vnd.github+json");
     if let Some((ref k, ref v)) = auth_header {
         req = req.header(k, v);
@@ -130,7 +140,8 @@ pub async fn download_github_asset(
     if !resp.status().is_success() {
         tracing::warn!(
             "download_github_asset: API metadata call to {} returned {}",
-            api_url, resp.status()
+            api_url,
+            resp.status()
         );
         return None;
     }
@@ -149,13 +160,14 @@ pub async fn download_github_asset(
 
     tracing::info!(
         "download_github_asset: found asset {} (id={}) in release {}",
-        asset_name, asset_id, tag
+        asset_name,
+        asset_id,
+        tag
     );
 
     // Step 2: Download the asset binary via the API asset endpoint
-    let asset_api_url = format!(
-        "https://api.github.com/repos/{owner}/{repo}/releases/assets/{asset_id}"
-    );
+    let asset_api_url =
+        format!("https://api.github.com/repos/{owner}/{repo}/releases/assets/{asset_id}");
 
     let mut current_url = asset_api_url;
     for _ in 0..6 {
@@ -170,7 +182,10 @@ pub async fn download_github_asset(
             // GitHub hosts are always allowed
         } else {
             // Non-GitHub redirect target — reject for safety
-            tracing::warn!("download_github_asset: refusing non-GitHub redirect to {}", host);
+            tracing::warn!(
+                "download_github_asset: refusing non-GitHub redirect to {}",
+                host
+            );
             return None;
         }
 
@@ -190,26 +205,37 @@ pub async fn download_github_asset(
         if status.is_success() {
             let bytes = resp.bytes().await.ok()?;
             if bytes.len() > max_bytes {
-                tracing::warn!("download_github_asset: asset {} exceeds {} bytes", asset_name, max_bytes);
+                tracing::warn!(
+                    "download_github_asset: asset {} exceeds {} bytes",
+                    asset_name,
+                    max_bytes
+                );
                 return None;
             }
             tracing::info!("download_github_asset: downloaded {} bytes", bytes.len());
             return Some(bytes.to_vec());
         } else if status.is_redirection() {
-            let location = resp.headers().get("location")
+            let location = resp
+                .headers()
+                .get("location")
                 .and_then(|v| v.to_str().ok())
                 .map(|s| s.to_string())?;
             tracing::debug!("download_github_asset: following redirect to {}", location);
             current_url = if location.starts_with("http://") || location.starts_with("https://") {
                 location
             } else {
-                parsed.join(&location).map(|u| u.to_string()).unwrap_or(location)
+                parsed
+                    .join(&location)
+                    .map(|u| u.to_string())
+                    .unwrap_or(location)
             };
         } else {
             let body = resp.text().await.unwrap_or_default();
             tracing::warn!(
                 "download_github_asset: download from {} returned {}: {}",
-                current_url, status, &body[..body.len().min(300)]
+                current_url,
+                status,
+                &body[..body.len().min(300)]
             );
             return None;
         }
@@ -240,7 +266,9 @@ pub async fn get_latest_release(
         if let Ok(val) = tokio::time::timeout(
             std::time::Duration::from_millis(200),
             c.get::<_, Option<String>>(&rkey),
-        ).await {
+        )
+        .await
+        {
             if let Ok(Some(v)) = val {
                 return v;
             }
@@ -277,7 +305,9 @@ pub async fn get_all_releases(
         if let Ok(val) = tokio::time::timeout(
             std::time::Duration::from_millis(200),
             c.get::<_, Option<String>>(&rkey),
-        ).await {
+        )
+        .await
+        {
             if let Ok(Some(v)) = val {
                 if let Ok(arr) = serde_json::from_str::<Vec<Value>>(&v) {
                     return arr;
@@ -305,16 +335,15 @@ pub async fn invalidate_all(redis: &Option<redis::aio::ConnectionManager>) {
         let mut c = conn.clone();
         let mut cursor: u64 = 0;
         loop {
-            let (next_cursor, keys): (u64, Vec<String>) =
-                redis::cmd("SCAN")
-                    .arg(cursor)
-                    .arg("MATCH")
-                    .arg("github:*")
-                    .arg("COUNT")
-                    .arg(100)
-                    .query_async(&mut c)
-                    .await
-                    .unwrap_or((0, Vec::new()));
+            let (next_cursor, keys): (u64, Vec<String>) = redis::cmd("SCAN")
+                .arg(cursor)
+                .arg("MATCH")
+                .arg("github:*")
+                .arg("COUNT")
+                .arg(100)
+                .query_async(&mut c)
+                .await
+                .unwrap_or((0, Vec::new()));
             if !keys.is_empty() {
                 let _: redis::RedisResult<()> = c.del(&keys).await;
             }
@@ -386,8 +415,7 @@ pub async fn refresh_all(
                     let mkey = format!("latest:{owner}/{repo}");
                     if let Some(ref conn) = redis {
                         let mut c = conn.clone();
-                        let _: redis::RedisResult<()> =
-                            c.set_ex(&rkey, &tag, CACHE_TTL).await;
+                        let _: redis::RedisResult<()> = c.set_ex(&rkey, &tag, CACHE_TTL).await;
                     }
                     mem_set(&mkey, &tag);
                     debug!("github_cache: refreshed latest release for {owner}/{repo}: {tag}");
@@ -427,7 +455,8 @@ pub async fn refresh_all(
                             return None;
                         }
                         let name = r.get("name").and_then(|v| v.as_str()).unwrap_or(tag_name);
-                        let published_at = r.get("published_at").and_then(|v| v.as_str()).unwrap_or("");
+                        let published_at =
+                            r.get("published_at").and_then(|v| v.as_str()).unwrap_or("");
                         let assets = r.get("assets").and_then(|v| v.as_array());
                         let wasm_asset = assets.and_then(|arr| {
                             arr.iter().find(|a| {
@@ -455,11 +484,13 @@ pub async fn refresh_all(
                 let mkey = format!("releases:{owner}/{repo}");
                 if let Some(ref conn) = redis {
                     let mut c = conn.clone();
-                    let _: redis::RedisResult<()> =
-                        c.set_ex(&rkey, &serialized, CACHE_TTL).await;
+                    let _: redis::RedisResult<()> = c.set_ex(&rkey, &serialized, CACHE_TTL).await;
                 }
                 mem_set(&mkey, &serialized);
-                debug!("github_cache: refreshed {} releases for {owner}/{repo}", releases.len());
+                debug!(
+                    "github_cache: refreshed {} releases for {owner}/{repo}",
+                    releases.len()
+                );
             }
             Ok(r) => {
                 let status = r.status();
@@ -483,6 +514,10 @@ pub async fn refresh_all(
             }
         }
     }
-    debug!("github_cache: background refresh complete for {} repos, {} errors", repo_urls.len(), errors.len());
+    debug!(
+        "github_cache: background refresh complete for {} repos, {} errors",
+        repo_urls.len(),
+        errors.len()
+    );
     errors
 }

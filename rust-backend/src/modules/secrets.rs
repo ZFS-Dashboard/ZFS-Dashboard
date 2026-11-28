@@ -40,7 +40,10 @@ pub fn load_master_key() -> Result<[u8; KEY_LEN], String> {
                 info!("Secrets master key loaded from {key_path}");
                 return Ok(key);
             }
-            warn!("Secrets key at {key_path} is corrupt ({} bytes, expected {KEY_LEN}) — ignoring", bytes.len());
+            warn!(
+                "Secrets key at {key_path} is corrupt ({} bytes, expected {KEY_LEN}) — ignoring",
+                bytes.len()
+            );
         }
     }
 
@@ -95,7 +98,10 @@ fn write_owner_only(path: &str, data: &[u8]) -> std::io::Result<()> {
 }
 
 /// Encrypts a secrets map to `nonce || ciphertext`.
-pub fn encrypt_secrets(key: &[u8; KEY_LEN], secrets: &HashMap<String, String>) -> Result<Vec<u8>, String> {
+pub fn encrypt_secrets(
+    key: &[u8; KEY_LEN],
+    secrets: &HashMap<String, String>,
+) -> Result<Vec<u8>, String> {
     let plaintext = serde_json::to_vec(secrets).map_err(|e| e.to_string())?;
     let cipher = Aes256Gcm::new(&Key::<Aes256Gcm>::from(*key));
     let mut nonce_bytes = [0u8; NONCE_LEN];
@@ -110,7 +116,10 @@ pub fn encrypt_secrets(key: &[u8; KEY_LEN], secrets: &HashMap<String, String>) -
 }
 
 /// Decrypts a `nonce || ciphertext` blob back into the secrets map.
-pub fn decrypt_secrets(key: &[u8; KEY_LEN], blob: &[u8]) -> Result<HashMap<String, String>, String> {
+pub fn decrypt_secrets(
+    key: &[u8; KEY_LEN],
+    blob: &[u8],
+) -> Result<HashMap<String, String>, String> {
     if blob.len() < NONCE_LEN {
         return Err("secrets blob too short".into());
     }

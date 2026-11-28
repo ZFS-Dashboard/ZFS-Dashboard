@@ -5,8 +5,8 @@ use axum::{
 };
 use serde_json::{json, Value};
 
-use crate::state::AppState;
 use crate::error::ApiError;
+use crate::state::AppState;
 
 pub fn router(state: AppState) -> Router {
     Router::new()
@@ -48,8 +48,9 @@ async fn get_layout(
     if let Some(pg) = &state.pg {
         let row = tokio::time::timeout(
             std::time::Duration::from_secs(3),
-            pg.query_opt("SELECT layout FROM ui_layouts WHERE page = $1", &[&page])
-        ).await;
+            pg.query_opt("SELECT layout FROM ui_layouts WHERE page = $1", &[&page]),
+        )
+        .await;
         if let Ok(Ok(Some(r))) = row {
             let layout_str: String = r.get(0);
             if let Ok(v) = serde_json::from_str::<Value>(&layout_str) {
@@ -73,8 +74,9 @@ async fn save_layout(
                 "INSERT INTO ui_layouts(page, layout) VALUES($1, $2) \
                  ON CONFLICT(page) DO UPDATE SET layout = EXCLUDED.layout",
                 &[&page, &layout_str],
-            )
-        ).await;
+            ),
+        )
+        .await;
     }
     Ok(Json(json!({ "ok": true })))
 }

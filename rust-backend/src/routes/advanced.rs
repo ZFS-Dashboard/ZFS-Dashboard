@@ -6,10 +6,9 @@
 
 use axum::{
     extract::{Path, Query, State},
-    routing::{get, post},
-    Json,
-    Router,
     response::IntoResponse,
+    routing::{get, post},
+    Json, Router,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -22,13 +21,19 @@ use crate::state::AppState;
 pub fn router(state: AppState) -> Router {
     Router::new()
         // File system
-        .route("/api/v1/advanced/fs", get(fs_list).post(fs_upload).delete(fs_delete))
+        .route(
+            "/api/v1/advanced/fs",
+            get(fs_list).post(fs_upload).delete(fs_delete),
+        )
         .route("/api/v1/advanced/fs/content", get(fs_read).put(fs_write))
         // Database
         .route("/api/v1/advanced/db/tables", get(db_tables))
         .route("/api/v1/advanced/db/query", post(db_query))
         .route("/api/v1/advanced/db/table/:name", get(db_table_rows))
-        .route("/api/v1/advanced/db/table/:name/row", post(db_insert_row).put(db_update_row).delete(db_delete_row))
+        .route(
+            "/api/v1/advanced/db/table/:name/row",
+            post(db_insert_row).put(db_update_row).delete(db_delete_row),
+        )
         .with_state(state)
 }
 
@@ -44,7 +49,9 @@ fn resolve_path(raw: &str) -> Result<PathBuf, ApiError> {
     let full = std::path::Path::new(FS_ROOT).join(cleaned);
     // Canonicalize to resolve any .. or symlinks, then verify it's under /app
     let canonical = full.canonicalize().unwrap_or_else(|_| full.clone());
-    let root_canonical = std::path::Path::new(FS_ROOT).canonicalize().unwrap_or_else(|_| std::path::Path::new(FS_ROOT).to_path_buf());
+    let root_canonical = std::path::Path::new(FS_ROOT)
+        .canonicalize()
+        .unwrap_or_else(|_| std::path::Path::new(FS_ROOT).to_path_buf());
     if !canonical.starts_with(&root_canonical) {
         return Err(ApiError::BadRequest("path escapes /app".into()));
     }
@@ -136,7 +143,10 @@ async fn fs_read(
     let content = std::fs::read_to_string(&target)
         .map_err(|e| ApiError::InternalError(format!("read: {e}")))?;
     Ok((
-        [(axum::http::header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "text/plain; charset=utf-8",
+        )],
         content,
     ))
 }
@@ -201,18 +211,18 @@ async fn fs_upload(
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(body.content_base64.as_bytes())
         .map_err(|e| ApiError::BadRequest(format!("invalid base64: {e}")))?;
-    std::fs::write(&target, &bytes)
-        .map_err(|e| ApiError::InternalError(format!("write: {e}")))?;
+    std::fs::write(&target, &bytes).map_err(|e| ApiError::InternalError(format!("write: {e}")))?;
     Ok(Json(json!({ "ok": true, "size": bytes.len() })))
 }
 
 // ── Database ─────────────────────────────────────────────────────────────────
 
 /// GET /api/v1/advanced/db/tables — list all tables
-async fn db_tables(
-    State(state): State<AppState>,
-) -> Result<Json<Value>, ApiError> {
-    let pg = state.pg.as_ref().ok_or(ApiError::InternalError("database unavailable".into()))?;
+async fn db_tables(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or(ApiError::InternalError("database unavailable".into()))?;
     let rows = pg
         .query(
             "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -231,7 +241,9 @@ struct DbTableQuery {
     #[serde(default)]
     offset: i64,
 }
-fn default_limit() -> i64 { 100 }
+fn default_limit() -> i64 {
+    100
+}
 
 /// GET /api/v1/advanced/db/table/:name?limit=100&offset=0
 async fn db_table_rows(
@@ -239,7 +251,10 @@ async fn db_table_rows(
     Path(name): Path<String>,
     Query(q): Query<DbTableQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let pg = state.pg.as_ref().ok_or(ApiError::InternalError("database unavailable".into()))?;
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or(ApiError::InternalError("database unavailable".into()))?;
 
     // Validate table name to prevent SQL injection
     if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
@@ -267,17 +282,21 @@ async fn db_table_rows(
         .map_err(|e| ApiError::InternalError(e.to_string()))?;
     let columns: Vec<Value> = col_rows
         .iter()
-        .map(|r| json!({
-            "name": r.get::<_, String>(0),
-            "type": r.get::<_, String>(1),
-            "is_pk": r.get::<_, bool>(2),
-        }))
+        .map(|r| {
+            json!({
+                "name": r.get::<_, String>(0),
+                "type": r.get::<_, String>(1),
+                "is_pk": r.get::<_, bool>(2),
+            })
+        })
         .collect();
     let pk_cols: Vec<String> = columns
         .iter()
         .filter_map(|c| {
             if c.get("is_pk").and_then(|v| v.as_bool()).unwrap_or(false) {
-                c.get("name").and_then(|v| v.as_str()).map(|s| s.to_string())
+                c.get("name")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
             } else {
                 None
             }
@@ -298,11 +317,15 @@ async fn db_table_rows(
     let data_sql = format!(
         "SELECT row_to_json(t) FROM (SELECT * FROM {name} LIMIT {limit} OFFSET {offset}) t"
     );
-    let rows = pg.query(&data_sql, &[]).await.map_err(|e| ApiError::InternalError(e.to_string()))?;
+    let rows = pg
+        .query(&data_sql, &[])
+        .await
+        .map_err(|e| ApiError::InternalError(e.to_string()))?;
     let row_data: Vec<Value> = rows
         .into_iter()
         .map(|row| {
-            row.get::<_, Option<serde_json::Value>>(0).unwrap_or(Value::Null)
+            row.get::<_, Option<serde_json::Value>>(0)
+                .unwrap_or(Value::Null)
         })
         .collect();
 
@@ -329,7 +352,10 @@ async fn db_query(
     State(state): State<AppState>,
     Json(body): Json<DbQueryBody>,
 ) -> Result<Json<Value>, ApiError> {
-    let pg = state.pg.as_ref().ok_or(ApiError::InternalError("database unavailable".into()))?;
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or(ApiError::InternalError("database unavailable".into()))?;
     let sql = body.sql.trim();
 
     if sql.is_empty() {
@@ -357,9 +383,7 @@ async fn db_query(
         // Wrap the user's query in row_to_json so PostgreSQL handles all
         // type conversions natively. This avoids FromSql panics on non-JSON
         // column types (TEXT, INT, TIMESTAMP, BYTEA, etc.).
-        let wrapped = format!(
-            "SELECT row_to_json(t) FROM ({sql}) t"
-        );
+        let wrapped = format!("SELECT row_to_json(t) FROM ({sql}) t");
         let rows = pg.query(&wrapped, &[]).await.map_err(|e| {
             warn!("advanced db_query error: {e}");
             ApiError::BadRequest(e.to_string())
@@ -367,15 +391,19 @@ async fn db_query(
         let row_data: Vec<Value> = rows
             .into_iter()
             .map(|row| {
-                row.get::<_, Option<serde_json::Value>>(0).unwrap_or(Value::Null)
+                row.get::<_, Option<serde_json::Value>>(0)
+                    .unwrap_or(Value::Null)
             })
             .collect();
         // Extract column names from the first row's JSON keys
-        let columns: Vec<String> = row_data.first()
+        let columns: Vec<String> = row_data
+            .first()
             .and_then(|r| r.as_object())
             .map(|obj| obj.keys().cloned().collect())
             .unwrap_or_default();
-        Ok(Json(json!({ "columns": columns, "rows": row_data, "row_count": row_data.len() })))
+        Ok(Json(
+            json!({ "columns": columns, "rows": row_data, "row_count": row_data.len() }),
+        ))
     } else {
         let affected = pg.execute(sql, &[]).await.map_err(|e| {
             warn!("advanced db_query error: {e}");
@@ -396,7 +424,9 @@ fn validate_identifier(s: &str) -> Result<(), ApiError> {
         return Err(ApiError::BadRequest("invalid identifier".into()));
     }
     if s.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(true) {
-        return Err(ApiError::BadRequest("identifier cannot start with a digit".into()));
+        return Err(ApiError::BadRequest(
+            "identifier cannot start with a digit".into(),
+        ));
     }
     Ok(())
 }
@@ -416,7 +446,9 @@ fn json_to_sql_literal(val: &Value) -> String {
         }
         _ => {
             // For arrays/objects, serialize as JSON and cast to jsonb
-            let escaped = serde_json::to_string(val).unwrap_or_else(|_| "null".to_string()).replace('\'', "''");
+            let escaped = serde_json::to_string(val)
+                .unwrap_or_else(|_| "null".to_string())
+                .replace('\'', "''");
             format!("'{escaped}'::jsonb")
         }
     }
@@ -434,7 +466,10 @@ async fn db_insert_row(
     Path(name): Path<String>,
     Json(body): Json<DbRowBody>,
 ) -> Result<Json<Value>, ApiError> {
-    let pg = state.pg.as_ref().ok_or(ApiError::InternalError("database unavailable".into()))?;
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or(ApiError::InternalError("database unavailable".into()))?;
     validate_identifier(&name)?;
     if body.values.is_empty() {
         return Err(ApiError::BadRequest("no values provided".into()));
@@ -471,7 +506,10 @@ async fn db_update_row(
     Path(name): Path<String>,
     Json(body): Json<DbUpdateRowBody>,
 ) -> Result<Json<Value>, ApiError> {
-    let pg = state.pg.as_ref().ok_or(ApiError::InternalError("database unavailable".into()))?;
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or(ApiError::InternalError("database unavailable".into()))?;
     validate_identifier(&name)?;
     if body.values.is_empty() {
         return Err(ApiError::BadRequest("no values to update".into()));
@@ -517,7 +555,10 @@ async fn db_delete_row(
     Path(name): Path<String>,
     Json(body): Json<DbDeleteRowBody>,
 ) -> Result<Json<Value>, ApiError> {
-    let pg = state.pg.as_ref().ok_or(ApiError::InternalError("database unavailable".into()))?;
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or(ApiError::InternalError("database unavailable".into()))?;
     validate_identifier(&name)?;
     if body.row_id.is_empty() {
         return Err(ApiError::BadRequest("rowId is required for deletes".into()));

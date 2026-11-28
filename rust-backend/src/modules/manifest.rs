@@ -104,12 +104,18 @@ pub struct ModuleAction {
 }
 
 const ALLOWED_FIELD_TYPES: &[&str] = &[
-    "text", "textarea", "string", "url", "secret", "number", "select", "multiselect", "schedule",
+    "text",
+    "textarea",
+    "string",
+    "url",
+    "secret",
+    "number",
+    "select",
+    "multiselect",
+    "schedule",
 ];
 
-const ALLOWED_WIDGET_TYPES: &[&str] = &[
-    "stat", "line", "bar", "gauge", "table",
-];
+const ALLOWED_WIDGET_TYPES: &[&str] = &["stat", "line", "bar", "gauge", "table"];
 
 impl Manifest {
     pub fn parse(toml_text: &str) -> Result<Self, String> {
@@ -125,7 +131,10 @@ impl Manifest {
     fn validate(&self) -> Result<(), String> {
         if self.id.is_empty()
             || self.id.len() > 64
-            || !self.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+            || !self
+                .id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
         {
             return Err("module id must be 1-64 chars of [a-z0-9-_]".into());
         }
@@ -143,14 +152,21 @@ impl Manifest {
             return Err("wasm_entrypoint must be a plain .wasm file name".into());
         }
         for domain in &self.permissions.network_allowlist {
-            if domain.is_empty() || domain.len() > 253 || domain.contains('/') || domain.contains(' ') {
+            if domain.is_empty()
+                || domain.len() > 253
+                || domain.contains('/')
+                || domain.contains(' ')
+            {
                 return Err(format!("invalid allowlist entry: {domain:?}"));
             }
         }
         for field in &self.config_schema {
             if field.key.is_empty()
                 || field.key.len() > 64
-                || !field.key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                || !field
+                    .key
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
             {
                 return Err(format!("invalid config field key: {:?}", field.key));
             }
@@ -160,14 +176,19 @@ impl Manifest {
                     field.key, field.field_type
                 ));
             }
-            if matches!(field.field_type.as_str(), "select" | "multiselect") && field.options.is_empty() {
+            if matches!(field.field_type.as_str(), "select" | "multiselect")
+                && field.options.is_empty()
+            {
                 return Err(format!("config field {:?} needs options", field.key));
             }
         }
         for widget in &self.widget_schema {
             if widget.key.is_empty()
                 || widget.key.len() > 64
-                || !widget.key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                || !widget
+                    .key
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
             {
                 return Err(format!("invalid widget key: {:?}", widget.key));
             }
@@ -178,7 +199,10 @@ impl Manifest {
                 ));
             }
             if widget.metrics.is_empty() {
-                return Err(format!("widget {:?} must reference at least one metric", widget.key));
+                return Err(format!(
+                    "widget {:?} must reference at least one metric",
+                    widget.key
+                ));
             }
         }
         Ok(())

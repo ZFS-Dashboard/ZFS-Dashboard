@@ -3,25 +3,27 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
+use rand::Rng;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Sha256, Digest};
-use rand::Rng;
+use sha2::{Digest, Sha256};
 use std::sync::LazyLock;
 use tokio::sync::RwLock;
 
-use crate::state::AppState;
 use crate::error::ApiError;
+use crate::state::AppState;
 
 /// In-memory cache for the accent color so GET doesn't hit PostgreSQL on
 /// every page load. Loaded once at startup, updated on PUT.
-static ACCENT_COLOR_CACHE: LazyLock<RwLock<Option<String>>> =
-    LazyLock::new(|| RwLock::new(None));
+static ACCENT_COLOR_CACHE: LazyLock<RwLock<Option<String>>> = LazyLock::new(|| RwLock::new(None));
 
 /// Load the accent color from DB into memory at startup.
 pub async fn init_accent_color_cache(pg: &tokio_postgres::Client) {
     if let Ok(row) = pg
-        .query_opt("SELECT value FROM app_settings WHERE key = 'accent_color'", &[])
+        .query_opt(
+            "SELECT value FROM app_settings WHERE key = 'accent_color'",
+            &[],
+        )
         .await
     {
         if let Some(r) = row {
@@ -36,13 +38,28 @@ pub async fn init_accent_color_cache(pg: &tokio_postgres::Client) {
 
 pub fn router(state: AppState) -> Router {
     Router::new()
-        .route("/api/v1/settings/api-keys",     get(list_api_keys).post(create_api_key))
+        .route(
+            "/api/v1/settings/api-keys",
+            get(list_api_keys).post(create_api_key),
+        )
         .route("/api/v1/settings/api-keys/:id", delete(revoke_api_key))
-        .route("/api/v1/settings/password",     post(change_password))
-        .route("/api/v1/settings/github-interval", get(get_github_interval).put(set_github_interval))
-        .route("/api/v1/settings/github-token", get(get_github_token).put(set_github_token))
-        .route("/api/v1/settings/accent-color", get(get_accent_color).put(set_accent_color))
-        .route("/api/v1/settings/advanced-mode", get(get_advanced_mode).put(set_advanced_mode))
+        .route("/api/v1/settings/password", post(change_password))
+        .route(
+            "/api/v1/settings/github-interval",
+            get(get_github_interval).put(set_github_interval),
+        )
+        .route(
+            "/api/v1/settings/github-token",
+            get(get_github_token).put(set_github_token),
+        )
+        .route(
+            "/api/v1/settings/accent-color",
+            get(get_accent_color).put(set_accent_color),
+        )
+        .route(
+            "/api/v1/settings/advanced-mode",
+            get(get_advanced_mode).put(set_advanced_mode),
+        )
         .with_state(state)
 }
 
@@ -57,32 +74,36 @@ fn generate_key() -> String {
     hex::encode(bytes)
 }
 
-async fn list_api_keys(
-    State(state): State<AppState>,
-) -> Result<Json<Value>, ApiError> {
-    let pg = state.pg.as_ref().ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
+async fn list_api_keys(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
 
     let rows = pg.query(
         "SELECT id, name, key_prefix, permissions, created_at, last_used_at FROM api_keys ORDER BY created_at DESC",
         &[],
     ).await.map_err(|e| ApiError::InternalError(format!("DB error: {e}")))?;
 
-    let keys: Vec<Value> = rows.iter().map(|row| {
-        let id: i32 = row.get(0);
-        let name: String = row.get(1);
-        let prefix: String = row.get(2);
-        let permissions: String = row.get(3);
-        let created_at: chrono::DateTime<chrono::Utc> = row.get(4);
-        let last_used_at: Option<chrono::DateTime<chrono::Utc>> = row.get(5);
-        json!({
-            "id": id,
-            "name": name,
-            "key_prefix": prefix,
-            "permissions": permissions,
-            "created_at": created_at.to_rfc3339(),
-            "last_used_at": last_used_at.map(|t| t.to_rfc3339()),
+    let keys: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            let id: i32 = row.get(0);
+            let name: String = row.get(1);
+            let prefix: String = row.get(2);
+            let permissions: String = row.get(3);
+            let created_at: chrono::DateTime<chrono::Utc> = row.get(4);
+            let last_used_at: Option<chrono::DateTime<chrono::Utc>> = row.get(5);
+            json!({
+                "id": id,
+                "name": name,
+                "key_prefix": prefix,
+                "permissions": permissions,
+                "created_at": created_at.to_rfc3339(),
+                "last_used_at": last_used_at.map(|t| t.to_rfc3339()),
+            })
         })
-    }).collect();
+        .collect();
 
     Ok(Json(json!({ "keys": keys })))
 }
@@ -101,14 +122,21 @@ async fn create_api_key(
         return Err(ApiError::BadRequest("'name' is required".into()));
     }
     if body.name.len() > 64 {
-        return Err(ApiError::BadRequest("'name' must be at most 64 characters".into()));
+        return Err(ApiError::BadRequest(
+            "'name' must be at most 64 characters".into(),
+        ));
     }
     let valid_perms = ["read", "readwrite", "admin"];
     if !valid_perms.contains(&body.permissions.as_str()) {
-        return Err(ApiError::BadRequest("'permissions' must be one of: read, readwrite, admin".into()));
+        return Err(ApiError::BadRequest(
+            "'permissions' must be one of: read, readwrite, admin".into(),
+        ));
     }
 
-    let pg = state.pg.as_ref().ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
 
     let key = generate_key();
     let prefix = key[..8].to_string();
@@ -132,7 +160,10 @@ async fn revoke_api_key(
     State(state): State<AppState>,
     Path(id): Path<i32>,
 ) -> Result<Json<Value>, ApiError> {
-    let pg = state.pg.as_ref().ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
 
     pg.execute("DELETE FROM api_keys WHERE id = $1", &[&id])
         .await
@@ -153,27 +184,38 @@ async fn change_password(
     Json(body): Json<ChangePasswordBody>,
 ) -> Result<Json<Value>, ApiError> {
     if body.new_password.len() < 12 {
-        return Err(ApiError::BadRequest("New password must be at least 12 characters".into()));
+        return Err(ApiError::BadRequest(
+            "New password must be at least 12 characters".into(),
+        ));
     }
     if body.new_password != body.confirm_password {
-        return Err(ApiError::BadRequest("New password and confirmation do not match".into()));
+        return Err(ApiError::BadRequest(
+            "New password and confirmation do not match".into(),
+        ));
     }
 
-    let pg = state.pg.as_ref().ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
 
     // Verify current password
     let mut verified = false;
-    let result = pg.query_opt(
-        "SELECT password_hash FROM users WHERE username = 'admin'",
-        &[],
-    ).await.map_err(|e| ApiError::InternalError(format!("DB error: {e}")))?;
+    let result = pg
+        .query_opt(
+            "SELECT password_hash FROM users WHERE username = 'admin'",
+            &[],
+        )
+        .await
+        .map_err(|e| ApiError::InternalError(format!("DB error: {e}")))?;
 
     if let Some(row) = result {
         let stored_hash: String = row.get(0);
         let pw = body.current_password.clone();
-        verified = tokio::task::spawn_blocking(move || {
-            bcrypt::verify(&pw, &stored_hash).unwrap_or(false)
-        }).await.unwrap_or(false);
+        verified =
+            tokio::task::spawn_blocking(move || bcrypt::verify(&pw, &stored_hash).unwrap_or(false))
+                .await
+                .unwrap_or(false);
     }
 
     if !verified {
@@ -182,16 +224,17 @@ async fn change_password(
 
     // Hash new password
     let new_pw = body.new_password.clone();
-    let new_hash = tokio::task::spawn_blocking(move || {
-        bcrypt::hash(new_pw, 12)
-    }).await
+    let new_hash = tokio::task::spawn_blocking(move || bcrypt::hash(new_pw, 12))
+        .await
         .map_err(|e| ApiError::InternalError(format!("Spawn error: {e}")))?
         .map_err(|e| ApiError::InternalError(format!("Bcrypt error: {e}")))?;
 
     pg.execute(
         "UPDATE users SET password_hash = $1, is_default_password = false WHERE username = 'admin'",
         &[&new_hash],
-    ).await.map_err(|e| ApiError::InternalError(format!("DB error: {e}")))?;
+    )
+    .await
+    .map_err(|e| ApiError::InternalError(format!("DB error: {e}")))?;
 
     // Invalidate all sessions so every active browser session must re-login
     pg.execute("DELETE FROM sessions", &[])
@@ -217,7 +260,9 @@ async fn change_password(
                 let _: redis::RedisResult<()> = conn.del(keys).await;
             }
             cursor = next_cursor;
-            if cursor == 0 { break; }
+            if cursor == 0 {
+                break;
+            }
         }
     }
 
@@ -228,12 +273,16 @@ async fn change_password(
 
 /// GET /api/v1/settings/github-interval
 /// Returns the configured GitHub API refresh interval in hours.
-async fn get_github_interval(
-    State(state): State<AppState>,
-) -> Result<Json<Value>, ApiError> {
-    let pg = state.pg.as_ref().ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
+async fn get_github_interval(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
     let row = pg
-        .query_opt("SELECT value FROM app_settings WHERE key = 'github_update_interval_hours'", &[])
+        .query_opt(
+            "SELECT value FROM app_settings WHERE key = 'github_update_interval_hours'",
+            &[],
+        )
         .await
         .map_err(|e| ApiError::InternalError(e.to_string()))?;
 
@@ -257,7 +306,10 @@ async fn set_github_interval(
     Json(body): Json<SetGithubIntervalBody>,
 ) -> Result<Json<Value>, ApiError> {
     let hours = body.hours.clamp(1, 168);
-    let pg = state.pg.as_ref().ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
     pg.execute(
         "INSERT INTO app_settings(key, value, updated_at) VALUES('github_update_interval_hours', $1, NOW()) \
          ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()",
@@ -274,9 +326,7 @@ async fn set_github_interval(
 /// GET /api/v1/settings/github-token
 /// Returns only whether a GitHub token is configured (never the token itself
 /// or any part of it — no masked prefix to avoid leaking token fragments).
-async fn get_github_token(
-    State(_state): State<AppState>,
-) -> Result<Json<Value>, ApiError> {
+async fn get_github_token(State(_state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let token = crate::modules::github_token::get().await;
     Ok(Json(json!({ "configured": token.is_some() })))
 }
@@ -292,7 +342,10 @@ async fn set_github_token(
     State(state): State<AppState>,
     Json(body): Json<SetGithubTokenBody>,
 ) -> Result<Json<Value>, ApiError> {
-    let pg = state.pg.as_ref().ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
     crate::modules::github_token::set(&body.token, Some(pg))
         .await
         .map_err(ApiError::InternalError)?;
@@ -305,10 +358,10 @@ async fn set_github_token(
 
 /// GET /api/v1/settings/accent-color
 /// Reads from in-memory cache — no PostgreSQL hit. Public (no auth).
-async fn get_accent_color(
-    State(_state): State<AppState>,
-) -> Result<Json<Value>, ApiError> {
-    let color = ACCENT_COLOR_CACHE.read().await
+async fn get_accent_color(State(_state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let color = ACCENT_COLOR_CACHE
+        .read()
+        .await
         .clone()
         .unwrap_or_else(|| "#6366f1".to_string());
     Ok(Json(json!({ "color": color })))
@@ -327,10 +380,18 @@ async fn set_accent_color(
 ) -> Result<Json<Value>, ApiError> {
     // Validate hex color format
     let color = body.color.trim().to_string();
-    if !color.starts_with('#') || color.len() != 7 || !color[1..].chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err(ApiError::BadRequest("color must be a valid hex color like #6366f1".into()));
+    if !color.starts_with('#')
+        || color.len() != 7
+        || !color[1..].chars().all(|c| c.is_ascii_hexdigit())
+    {
+        return Err(ApiError::BadRequest(
+            "color must be a valid hex color like #6366f1".into(),
+        ));
     }
-    let pg = state.pg.as_ref().ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
     pg.execute(
         "INSERT INTO app_settings(key, value, updated_at) VALUES('accent_color', $1, NOW()) \
          ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()",
@@ -348,16 +409,17 @@ async fn set_accent_color(
 // ── Advanced mode ────────────────────────────────────────────────────────────
 
 /// GET /api/v1/settings/advanced-mode
-async fn get_advanced_mode(
-    State(state): State<AppState>,
-) -> Result<Json<Value>, ApiError> {
+async fn get_advanced_mode(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let enabled = if let Some(ref pg) = state.pg {
-        pg.query_opt("SELECT value FROM app_settings WHERE key = 'advanced_mode'", &[])
-            .await
-            .ok()
-            .flatten()
-            .and_then(|r| r.get::<_, Value>(0).as_bool())
-            .unwrap_or(false)
+        pg.query_opt(
+            "SELECT value FROM app_settings WHERE key = 'advanced_mode'",
+            &[],
+        )
+        .await
+        .ok()
+        .flatten()
+        .and_then(|r| r.get::<_, Value>(0).as_bool())
+        .unwrap_or(false)
     } else {
         false
     };
@@ -374,7 +436,10 @@ async fn set_advanced_mode(
     State(state): State<AppState>,
     Json(body): Json<SetAdvancedModeBody>,
 ) -> Result<Json<Value>, ApiError> {
-    let pg = state.pg.as_ref().ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
+    let pg = state
+        .pg
+        .as_ref()
+        .ok_or_else(|| ApiError::InternalError("Database unavailable".into()))?;
     pg.execute(
         "INSERT INTO app_settings(key, value, updated_at) VALUES('advanced_mode', $1, NOW()) \
          ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()",

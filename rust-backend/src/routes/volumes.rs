@@ -56,7 +56,16 @@ async fn list_volumes(State(state): State<AppState>) -> Result<Json<Value>, ApiE
         }
     }
 
-    let raw = executor::zfs(&["list", "-H", "-p", "-t", "volume", "-o", "name,used,avail,refer,volsize"]).await?;
+    let raw = executor::zfs(&[
+        "list",
+        "-H",
+        "-p",
+        "-t",
+        "volume",
+        "-o",
+        "name,used,avail,refer,volsize",
+    ])
+    .await?;
     let volumes: Vec<Value> = raw
         .lines()
         .filter(|l| !l.trim().is_empty())
@@ -77,18 +86,25 @@ async fn list_volumes(State(state): State<AppState>) -> Result<Json<Value>, ApiE
         let mut conn = redis_conn.clone();
         if let Ok(json_str) = serde_json::to_string(&result) {
             let set_res: redis::RedisResult<()> = conn.set_ex(CACHE_KEY, json_str, CACHE_TTL).await;
-            if let Err(e) = set_res { warn!("Redis SET failed for {CACHE_KEY}: {e}"); }
+            if let Err(e) = set_res {
+                warn!("Redis SET failed for {CACHE_KEY}: {e}");
+            }
         }
     }
     Ok(Json(result))
 }
 
-async fn create_volume(State(state): State<AppState>, Json(body): Json<CreateVolumeBody>) -> Result<Json<Value>, ApiError> {
+async fn create_volume(
+    State(state): State<AppState>,
+    Json(body): Json<CreateVolumeBody>,
+) -> Result<Json<Value>, ApiError> {
     if body.name.is_empty() {
         return Err(ApiError::BadRequest("'name' is required".into()));
     }
     if body.size.is_empty() {
-        return Err(ApiError::BadRequest("'size' is required (e.g. '10G')".into()));
+        return Err(ApiError::BadRequest(
+            "'size' is required (e.g. '10G')".into(),
+        ));
     }
     executor::validate_zfs_name(&body.name, "volume")?;
     let mut args = vec!["create".to_string(), "-V".to_string(), body.size.clone()];
@@ -101,12 +117,27 @@ async fn create_volume(State(state): State<AppState>, Json(body): Json<CreateVol
     let args_ref: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
     executor::zfs(&args_ref).await?;
     bust_cache(&state).await;
-    Ok(Json(json!({ "message": format!("Volume '{}' ({}) created", body.name, body.size) })))
+    Ok(Json(
+        json!({ "message": format!("Volume '{}' ({}) created", body.name, body.size) }),
+    ))
 }
 
 async fn get_volume(Path(name): Path<String>) -> Result<Json<Value>, ApiError> {
-    let raw = executor::zfs(&["list", "-H", "-p", "-t", "volume", "-o", "name,used,avail,refer,volsize", &name]).await?;
-    let line = raw.lines().next().ok_or_else(|| ApiError::NotFound(format!("Volume '{name}' not found")))?;
+    let raw = executor::zfs(&[
+        "list",
+        "-H",
+        "-p",
+        "-t",
+        "volume",
+        "-o",
+        "name,used,avail,refer,volsize",
+        &name,
+    ])
+    .await?;
+    let line = raw
+        .lines()
+        .next()
+        .ok_or_else(|| ApiError::NotFound(format!("Volume '{name}' not found")))?;
     let c: Vec<&str> = line.split('\t').collect();
     Ok(Json(json!({
         "name":    c.first().unwrap_or(&""),
@@ -117,9 +148,14 @@ async fn get_volume(Path(name): Path<String>) -> Result<Json<Value>, ApiError> {
     })))
 }
 
-async fn destroy_volume(State(state): State<AppState>, Path(name): Path<String>) -> Result<Json<Value>, ApiError> {
+async fn destroy_volume(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> Result<Json<Value>, ApiError> {
     executor::validate_zfs_name(&name, "volume")?;
     executor::zfs(&["destroy", &name]).await?;
     bust_cache(&state).await;
-    Ok(Json(json!({ "message": format!("Volume '{name}' destroyed") })))
+    Ok(Json(
+        json!({ "message": format!("Volume '{name}' destroyed") }),
+    ))
 }

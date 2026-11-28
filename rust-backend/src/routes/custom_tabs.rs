@@ -7,17 +7,14 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::module_store::mgmt_rate_limit;
 use crate::error::ApiError;
 use crate::modules::audit::{actor_from_headers, audit};
 use crate::state::AppState;
-use super::module_store::mgmt_rate_limit;
 
 pub fn router(state: AppState) -> Router {
     Router::new()
-        .route(
-            "/api/v1/custom-tabs",
-            get(list_tabs).post(create_tab),
-        )
+        .route("/api/v1/custom-tabs", get(list_tabs).post(create_tab))
         .route(
             "/api/v1/custom-tabs/:slug",
             get(get_tab).put(update_tab).delete(delete_tab),
@@ -30,7 +27,10 @@ pub fn router(state: AppState) -> Router {
 }
 
 fn db(state: &AppState) -> Result<&std::sync::Arc<tokio_postgres::Client>, ApiError> {
-    state.pg.as_ref().ok_or(ApiError::InternalError("database unavailable".into()))
+    state
+        .pg
+        .as_ref()
+        .ok_or(ApiError::InternalError("database unavailable".into()))
 }
 
 fn slugify(name: &str) -> String {
@@ -51,17 +51,20 @@ async fn list_tabs(State(state): State<AppState>) -> Result<Json<Value>, ApiErro
         .await
         .map_err(|e| ApiError::InternalError(e.to_string()))?;
 
-    let tabs: Vec<Value> = rows.iter().map(|row| {
-        json!({
-            "id": row.get::<_, i32>(0),
-            "name": row.get::<_, String>(1),
-            "slug": row.get::<_, String>(2),
-            "icon": row.get::<_, String>(3),
-            "sort_order": row.get::<_, i32>(4),
-            "layout": row.get::<_, Value>(5),
-            "created_at": row.get::<_, chrono::DateTime<chrono::Utc>>(6),
+    let tabs: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            json!({
+                "id": row.get::<_, i32>(0),
+                "name": row.get::<_, String>(1),
+                "slug": row.get::<_, String>(2),
+                "icon": row.get::<_, String>(3),
+                "sort_order": row.get::<_, i32>(4),
+                "layout": row.get::<_, Value>(5),
+                "created_at": row.get::<_, chrono::DateTime<chrono::Utc>>(6),
+            })
         })
-    }).collect();
+        .collect();
 
     Ok(Json(json!({ "tabs": tabs })))
 }
@@ -98,7 +101,9 @@ struct CreateTabBody {
     icon: String,
 }
 
-fn default_icon() -> String { "layout".to_string() }
+fn default_icon() -> String {
+    "layout".to_string()
+}
 
 async fn create_tab(
     State(state): State<AppState>,
@@ -112,7 +117,9 @@ async fn create_tab(
     }
     let slug = slugify(name);
     if slug.is_empty() {
-        return Err(ApiError::BadRequest("tab name produces an empty slug".into()));
+        return Err(ApiError::BadRequest(
+            "tab name produces an empty slug".into(),
+        ));
     }
 
     let pg = db(&state)?;
@@ -138,8 +145,17 @@ async fn create_tab(
 
     let id: i32 = row.get(0);
     let actor = actor_from_headers(&state, &headers).await;
-    audit(&state, &actor, "custom_tab_created", None, json!({ "name": name, "slug": slug })).await;
-    Ok(Json(json!({ "id": id, "slug": slug, "name": name, "icon": body.icon })))
+    audit(
+        &state,
+        &actor,
+        "custom_tab_created",
+        None,
+        json!({ "name": name, "slug": slug }),
+    )
+    .await;
+    Ok(Json(
+        json!({ "id": id, "slug": slug, "name": name, "icon": body.icon }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -166,23 +182,39 @@ async fn update_tab(
         if name.is_empty() || name.len() > 64 {
             return Err(ApiError::BadRequest("tab name must be 1-64 chars".into()));
         }
-        pg.execute("UPDATE custom_tabs SET name = $1 WHERE slug = $2", &[&name, &slug])
-            .await
-            .map_err(|e| ApiError::InternalError(e.to_string()))?;
+        pg.execute(
+            "UPDATE custom_tabs SET name = $1 WHERE slug = $2",
+            &[&name, &slug],
+        )
+        .await
+        .map_err(|e| ApiError::InternalError(e.to_string()))?;
     }
     if let Some(ref icon) = body.icon {
-        pg.execute("UPDATE custom_tabs SET icon = $1 WHERE slug = $2", &[&icon, &slug])
-            .await
-            .map_err(|e| ApiError::InternalError(e.to_string()))?;
+        pg.execute(
+            "UPDATE custom_tabs SET icon = $1 WHERE slug = $2",
+            &[&icon, &slug],
+        )
+        .await
+        .map_err(|e| ApiError::InternalError(e.to_string()))?;
     }
     if let Some(order) = body.sort_order {
-        pg.execute("UPDATE custom_tabs SET sort_order = $1 WHERE slug = $2", &[&order, &slug])
-            .await
-            .map_err(|e| ApiError::InternalError(e.to_string()))?;
+        pg.execute(
+            "UPDATE custom_tabs SET sort_order = $1 WHERE slug = $2",
+            &[&order, &slug],
+        )
+        .await
+        .map_err(|e| ApiError::InternalError(e.to_string()))?;
     }
 
     let actor = actor_from_headers(&state, &headers).await;
-    audit(&state, &actor, "custom_tab_updated", None, json!({ "slug": slug })).await;
+    audit(
+        &state,
+        &actor,
+        "custom_tab_updated",
+        None,
+        json!({ "slug": slug }),
+    )
+    .await;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -195,7 +227,10 @@ async fn save_tab_layout(
     mgmt_rate_limit(&state, &headers)?;
     let pg = db(&state)?;
     let updated = pg
-        .execute("UPDATE custom_tabs SET layout = $1 WHERE slug = $2", &[&layout, &slug])
+        .execute(
+            "UPDATE custom_tabs SET layout = $1 WHERE slug = $2",
+            &[&layout, &slug],
+        )
         .await
         .map_err(|e| ApiError::InternalError(e.to_string()))?;
     if updated == 0 {
@@ -219,6 +254,13 @@ async fn delete_tab(
         return Err(ApiError::NotFound(format!("tab {slug:?} not found")));
     }
     let actor = actor_from_headers(&state, &headers).await;
-    audit(&state, &actor, "custom_tab_deleted", None, json!({ "slug": slug })).await;
+    audit(
+        &state,
+        &actor,
+        "custom_tab_deleted",
+        None,
+        json!({ "slug": slug }),
+    )
+    .await;
     Ok(Json(json!({ "ok": true })))
 }

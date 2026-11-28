@@ -12,11 +12,7 @@ pub fn router(state: AppState) -> Router {
 }
 
 async fn run_git_cmd(args: &[&str]) -> Option<String> {
-    let output = Command::new("git")
-        .args(args)
-        .output()
-        .await
-        .ok()?;
+    let output = Command::new("git").args(args).output().await.ok()?;
     if output.status.success() {
         Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
     } else {
@@ -28,29 +24,31 @@ async fn health() -> Json<Value> {
     // 1. Local commit hash and short hash
     let local_hash = run_git_cmd(&["rev-parse", "HEAD"]).await;
     let local_short = run_git_cmd(&["rev-parse", "--short", "HEAD"]).await;
-    
+
     // 2. Local branch name
-    let branch = run_git_cmd(&["rev-parse", "--abbrev-ref", "HEAD"]).await.unwrap_or_else(|| "main".to_string());
-    
+    let branch = run_git_cmd(&["rev-parse", "--abbrev-ref", "HEAD"])
+        .await
+        .unwrap_or_else(|| "main".to_string());
+
     // 3. Remote Origin URL (the user's fork!)
     let fork_url = run_git_cmd(&["config", "--get", "remote.origin.url"]).await;
-    
+
     // 4. Remote commit hash on their fork
     let mut remote_hash = None;
     if let Some(ref _url) = fork_url {
         remote_hash = run_git_cmd(&["ls-remote", "origin", &format!("refs/heads/{}", branch)])
             .await
-            .and_then(|output| {
-                output.split_whitespace().next().map(|s| s.to_string())
-            });
+            .and_then(|output| output.split_whitespace().next().map(|s| s.to_string()));
     }
 
     // 5. Upstream commit hash (original repository)
-    let upstream_hash = run_git_cmd(&["ls-remote", "https://github.com/ZFS-Dashboard/ZFS-Dashboard.git", "refs/heads/main"])
-        .await
-        .and_then(|output| {
-            output.split_whitespace().next().map(|s| s.to_string())
-        });
+    let upstream_hash = run_git_cmd(&[
+        "ls-remote",
+        "https://github.com/ZFS-Dashboard/ZFS-Dashboard.git",
+        "refs/heads/main",
+    ])
+    .await
+    .and_then(|output| output.split_whitespace().next().map(|s| s.to_string()));
 
     // 6. Check if up-to-date with fork and upstream
     let mut status = "unknown".to_string();
@@ -93,9 +91,7 @@ async fn health() -> Json<Value> {
 /// Uses the same Redis-backed cache as the module store — no direct
 /// GitHub API call on every request. The cache is refreshed every 6h
 /// by the background scheduler or when the Store Refresh button is clicked.
-async fn latest_release(
-    State(state): State<AppState>,
-) -> Json<Value> {
+async fn latest_release(State(state): State<AppState>) -> Json<Value> {
     let tag = crate::modules::github_cache::get_latest_release(
         &state.redis,
         "https://github.com/ZFS-Dashboard/ZFS-Dashboard",
