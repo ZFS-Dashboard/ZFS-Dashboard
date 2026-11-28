@@ -1,0 +1,32 @@
+/*
+ * Entry animations replacing framer-motion in the Rust/Leptos frontend.
+ * Each class reproduces an `initial → animate` pair used by the old React code.
+ */
+@keyframes fx-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fx-modal-in { from { transform: scale(0.94) translateY(16px); } to { transform: scale(1) translateY(0); } }
+@keyframes fx-pop-in { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+@keyframes fx-slide-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fx-slide-up-lg { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fx-slide-down { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fx-slide-left { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes fx-slide-right { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes fx-expand { from { opacity: 0; max-height: 0; } to { opacity: 1; max-height: 2000px; } }
+
+/* opacity 0 → 1 */
+.fx-fade-in { animation: fx-fade-in 0.2s ease-out both; }
+/* Modal card: scale .94 / y 16 → 1 / 0, 0.2s easeOut */
+.fx-modal-in { animation: fx-modal-in 0.2s ease-out both; }
+/* scale .95 + fade */
+.fx-pop-in { animation: fx-pop-in 0.2s ease-out both; }
+/* y 10 → 0 + fade */
+.fx-slide-up { animation: fx-slide-up 0.25s ease-out both; }
+/* y 20 → 0 + fade */
+.fx-slide-up-lg { animation: fx-slide-up-lg 0.3s ease-out both; }
+/* y -10 → 0 + fade */
+.fx-slide-down { animation: fx-slide-down 0.2s ease-out both; }
+/* x -10 → 0 + fade */
+.fx-slide-left { animation: fx-slide-left 0.2s ease-out both; }
+/* x 10 → 0 + fade */
+.fx-slide-right { animation: fx-slide-right 0.2s ease-out both; }
+/* height 0 → auto + fade (collapsible sections) */
+.fx-expand { animation: fx-expand 0.25s ease-out both; overflow: hidden; }

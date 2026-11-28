@@ -1,3 +1,7 @@
 [workspace]
-members = ["rust-backend"]
+members = ["rust-backend", "web"]
 resolver = "2"
+
+[profile.release.package.zfs-dashboard-web]
+# Smaller WebAssembly bundle for the browser frontend.
+opt-level = "z"
