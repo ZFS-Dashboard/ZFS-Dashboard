@@ -3,7 +3,7 @@
   <p>A modern, high-performance web dashboard for managing ZFS storage pools.</p>
   
   ![Rust](https://img.shields.io/badge/Rust-Axum-orange?style=flat-square) 
-  ![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square) 
+  ![Leptos](https://img.shields.io/badge/Leptos-WebAssembly-EF3939?style=flat-square) 
   ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?style=flat-square)
   ![Redis](https://img.shields.io/badge/Redis-7-DC382D?style=flat-square)
   ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square)
@@ -15,7 +15,7 @@
 
 ZFS Dashboard (formerly ZFS Dashboard) is a completely reimagined, dark-themed control panel designed to bring enterprise-grade ZFS administration into a sleek, user-friendly interface. 
 
-Built with a lightning-fast **Rust/Axum** backend and a dynamic **React + Tailwind** frontend, it provides real-time metrics, historical performance data, global notification rules, and complete control over your storage arrays.
+Built entirely in **Rust** — an **Axum** backend and a **Leptos** frontend compiled to WebAssembly — it provides real-time metrics, historical performance data, global notification rules, and complete control over your storage arrays.
 
 ---
 
@@ -61,7 +61,7 @@ For a detailed architecture overview, see [`docs/README.md`](docs/README.md).
 |---|---|
 | **Backend** | Rust, Axum 0.7, Tokio, Serde, tokio-postgres, refinery (migrations) |
 | **Modules** | wasmtime (WebAssembly Component Model), WIT, AES-256-GCM secrets |
-| **Frontend** | React 19, TypeScript, Vite 6, Tailwind CSS 4, Recharts, Framer Motion |
+| **Frontend** | Rust, Leptos 0.8 (client-side rendering, WebAssembly), wasm-bindgen, SVG charts, Lucide icons |
 | **Datastore** | PostgreSQL 16 (Metrics History), Redis 7 (Live Cache & PubSub) |
 | **Deployment**| Docker Compose, single app container, Alpine 3.20 (ZFS 2.2.5 ABI) |
 
@@ -116,6 +116,65 @@ docker compose up -d --build
 
 Open **http://localhost:8080** in your browser.
 *(The default admin password is `admin123` — change it immediately.)*
+
+---
+
+## 🧑‍💻 Development
+
+The repository is a Cargo workspace with two crates:
+
+| Crate | Path | Description |
+|---|---|---|
+| `zfs-dashboard` | `rust-backend/` | Axum REST API (`/api/v1`), metrics worker, module runtime. Also serves the built frontend from `ZFS_STATIC_DIR`. |
+| `zfs-dashboard-web` | `web/` | Browser UI written in Rust with Leptos, compiled to `wasm32-unknown-unknown`. |
+
+### Requirements
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked   # must match web/Cargo.toml
+```
+
+### Build
+
+```bash
+# Backend (release binary: target/release/zfs-dashboard)
+cargo build --release -p zfs-dashboard
+
+# Frontend → web/dist (index.html + hashed .js/.wasm/.css assets)
+./web/build.sh              # optimized
+PROFILE=dev ./web/build.sh  # fast, unoptimized build for development
+```
+
+### Run locally
+
+```bash
+# needs PostgreSQL + Redis (e.g. `docker compose up -d zfs-dashboard-postgres zfs-dashboard-redis`)
+ZFS_STATIC_DIR=web/dist ZFS_API_PORT=3000 ADMIN_PASSWORD=admin123 \
+  DATABASE_URL=postgres://zfs:zfs_secret@localhost:5432/zfs_metrics \
+  REDIS_URL=redis://localhost:6379 \
+  cargo run -p zfs-dashboard
+```
+
+Then open http://localhost:3000. ZFS commands need root and the ZFS userland tools.
+
+### Test & lint (same checks as CI)
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p zfs-dashboard-web --target wasm32-unknown-unknown -- -D warnings
+cargo test --workspace
+cargo build --workspace --release
+```
+
+### Docker image
+
+`docker build .` builds both crates with Rust only (multi-stage, cargo-chef
+dependency caching) and produces the same runtime image as before
+(`alpine:3.20`, port `3000`, entrypoint `entrypoint.sh`, data in `/app`).
+CI pushes it to `ghcr.io/zfs-dashboard/zfs-dashboard` with the branch name,
+short SHA, version and `latest` tags (see `.github/workflows/docker-build.yml`).
 
 ---
 

@@ -10,7 +10,7 @@ This directory contains the technical documentation for ZFS Dashboard.
 
 ## Project Overview
 
-ZFS Dashboard is a web-based control panel for managing ZFS storage pools. It is built as a single Docker container that bundles a Rust/Axum backend and a React frontend, with PostgreSQL and Redis as separate services.
+ZFS Dashboard is a web-based control panel for managing ZFS storage pools. It is built as a single Docker container that bundles a Rust/Axum backend and a Rust/Leptos (WebAssembly) frontend, with PostgreSQL and Redis as separate services.
 
 ### Architecture
 
@@ -19,7 +19,7 @@ ZFS Dashboard is a web-based control panel for managing ZFS storage pools. It is
 │                  zfs-dashboard container             │
 │                                                      │
 │  ┌──────────────┐    ┌────────────────────────────┐ │
-│  │  Axum (Rust)  │───▶│  React SPA (static assets) │ │
+│  │  Axum (Rust)  │───▶│  Leptos SPA (WASM assets)  │ │
 │  │  :3000        │    │  served via tower-http     │ │
 │  └──────┬───────┘    └────────────────────────────┘ │
 │         │                                            │
@@ -42,13 +42,13 @@ ZFS Dashboard is a web-based control panel for managing ZFS storage pools. It is
 |---|---|
 | **Backend** | Rust, Axum 0.7, Tokio, Serde, tokio-postgres, refinery |
 | **Modules** | wasmtime (WebAssembly Component Model), WIT, AES-256-GCM secrets |
-| **Frontend** | React 19, TypeScript, Vite 6, Tailwind CSS 4, Recharts, Framer Motion |
+| **Frontend** | Rust, Leptos 0.8 (CSR), WebAssembly (wasm-bindgen), SVG charts, Lucide icons |
 | **Datastore** | PostgreSQL 16 (metrics history, module state), Redis 7 (live cache & pubsub) |
 | **Deployment** | Docker Compose, single app container, Alpine 3.20 (ZFS 2.2.5 ABI) |
 
 ### Single-container design
 
-The backend and frontend ship as **one container**: a multi-stage Docker build compiles the React app to static assets, which Axum serves directly via `tower-http::ServeDir` (with an `index.html` fallback for client-side routes). There is no Nginx or separate web server — one process, one port (3000 internally, mapped to `ZFS_WEB_PORT` on the host).
+The backend and frontend ship as **one container**: a multi-stage Docker build compiles the Leptos app to WebAssembly and static assets (`web/build.sh`), which Axum serves directly via `tower-http::ServeDir` (with an `index.html` fallback for client-side routes). There is no Nginx or separate web server — one process, one port (3000 internally, mapped to `ZFS_WEB_PORT` on the host).
 
 PostgreSQL and Redis are separate services with their own lifecycle, persistent state, and official images.
 
