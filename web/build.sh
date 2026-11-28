@@ -18,8 +18,8 @@ TARGET_DIR=${CARGO_TARGET_DIR:-$WORKSPACE_ROOT/target}
 # PROFILE=dev gives a fast, unoptimized build for local development.
 PROFILE=${PROFILE:-release}
 if [ "$PROFILE" = "release" ]; then
-  cargo build --release -p zfs-dashboard-web --bin zfs-dashboard-web --target wasm32-unknown-unknown
-  WASM_DIR=release
+  cargo build --profile wasm-release -p zfs-dashboard-web --bin zfs-dashboard-web --target wasm32-unknown-unknown
+  WASM_DIR=wasm-release
 else
   cargo build -p zfs-dashboard-web --bin zfs-dashboard-web --target wasm32-unknown-unknown
   WASM_DIR=debug

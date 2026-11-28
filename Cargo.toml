@@ -2,6 +2,11 @@
 members = ["rust-backend", "web"]
 resolver = "2"
 
-[profile.release.package.zfs-dashboard-web]
-# Smaller WebAssembly bundle for the browser frontend.
+# Size-optimized profile for the WebAssembly frontend (used by web/build.sh).
+[profile.wasm-release]
+inherits = "release"
 opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

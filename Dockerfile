@@ -41,7 +41,7 @@ RUN rustup target add wasm32-unknown-unknown
 # Must match the exact `wasm-bindgen` crate version pinned in web/Cargo.toml.
 RUN cargo install wasm-bindgen-cli --version 0.2.130 --locked
 COPY --from=planner /app/recipe.json recipe.json
-RUN cargo chef cook --release --locked -p zfs-dashboard-web \
+RUN cargo chef cook --profile wasm-release --locked -p zfs-dashboard-web \
     --target wasm32-unknown-unknown --recipe-path recipe.json
 COPY Cargo.toml Cargo.lock ./
 COPY rust-backend ./rust-backend
