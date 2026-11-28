@@ -20,7 +20,10 @@ use sha2::Digest;
 
 /// In-memory cache for configured registries — avoids DB query on every
 /// store page load. Invalidated when registries are added/removed.
-static REGISTRIES_MEM: LazyLock<RwLock<Option<Vec<(i32, String, bool)>>>> =
+/// (id, url, is_default) of a configured registry.
+type RegistryRow = (i32, String, bool);
+
+static REGISTRIES_MEM: LazyLock<RwLock<Option<Vec<RegistryRow>>>> =
     LazyLock::new(|| RwLock::new(None));
 
 pub fn router(state: AppState) -> Router {
@@ -74,18 +77,16 @@ pub async fn configured_registries(state: &AppState) -> Result<Vec<(i32, String,
     let rkey = "registries:list";
     if let Some(ref redis) = state.redis {
         let mut conn = redis.clone();
-        if let Ok(cached) = tokio::time::timeout(
+        if let Ok(Ok(Some(json_str))) = tokio::time::timeout(
             std::time::Duration::from_millis(200),
             conn.get::<_, Option<String>>(rkey),
         )
         .await
         {
-            if let Ok(Some(json_str)) = cached {
-                if let Ok(regs) = serde_json::from_str::<Vec<(i32, String, bool)>>(&json_str) {
-                    // Populate in-memory cache
-                    *REGISTRIES_MEM.write().await = Some(regs.clone());
-                    return Ok(regs);
-                }
+            if let Ok(regs) = serde_json::from_str::<Vec<(i32, String, bool)>>(&json_str) {
+                // Populate in-memory cache
+                *REGISTRIES_MEM.write().await = Some(regs.clone());
+                return Ok(regs);
             }
         }
     }
@@ -151,16 +152,14 @@ async fn store_listing(State(state): State<AppState>) -> Result<Json<Value>, Api
     // Try Redis cache for the full store listing first
     if let Some(ref redis) = state.redis {
         let mut conn = redis.clone();
-        if let Ok(cached) = tokio::time::timeout(
+        if let Ok(Ok(Some(json_str))) = tokio::time::timeout(
             std::time::Duration::from_millis(200),
             conn.get::<_, Option<String>>(store_cache_key()),
         )
         .await
         {
-            if let Ok(Some(json_str)) = cached {
-                if let Ok(val) = serde_json::from_str::<Value>(&json_str) {
-                    return Ok(Json(val));
-                }
+            if let Ok(val) = serde_json::from_str::<Value>(&json_str) {
+                return Ok(Json(val));
             }
         }
     }

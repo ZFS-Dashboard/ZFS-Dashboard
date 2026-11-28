@@ -19,18 +19,16 @@ static ACCENT_COLOR_CACHE: LazyLock<RwLock<Option<String>>> = LazyLock::new(|| R
 
 /// Load the accent color from DB into memory at startup.
 pub async fn init_accent_color_cache(pg: &tokio_postgres::Client) {
-    if let Ok(row) = pg
+    if let Ok(Some(r)) = pg
         .query_opt(
             "SELECT value FROM app_settings WHERE key = 'accent_color'",
             &[],
         )
         .await
     {
-        if let Some(r) = row {
-            if let Some(color) = r.get::<_, Value>(0).as_str() {
-                *ACCENT_COLOR_CACHE.write().await = Some(color.to_string());
-                return;
-            }
+        if let Some(color) = r.get::<_, Value>(0).as_str() {
+            *ACCENT_COLOR_CACHE.write().await = Some(color.to_string());
+            return;
         }
     }
     *ACCENT_COLOR_CACHE.write().await = Some("#6366f1".to_string());

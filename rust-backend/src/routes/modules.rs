@@ -214,7 +214,7 @@ async fn sideload(
 }
 
 fn format_metric_label(name: &str) -> String {
-    let clean = name.replace('_', " ").replace('.', " ");
+    let clean = name.replace(['_', '.'], " ");
     let mut c = clean.chars();
     match c.next() {
         None => String::new(),

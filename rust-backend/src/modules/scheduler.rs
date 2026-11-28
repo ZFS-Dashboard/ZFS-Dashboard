@@ -13,21 +13,19 @@ const DEFAULT_GITHUB_REFRESH_HOURS: u64 = 6;
 /// Returns hours. Default: 6. Minimum: 1. Maximum: 168 (1 week).
 async fn get_github_refresh_interval_hours(state: &AppState) -> u64 {
     if let Some(pg) = state.pg.as_ref() {
-        if let Ok(row) = pg
+        if let Ok(Some(row)) = pg
             .query_opt(
                 "SELECT value FROM app_settings WHERE key = 'github_update_interval_hours'",
                 &[],
             )
             .await
         {
-            if let Some(row) = row {
-                let val: Value = row.get(0);
-                if let Some(n) = val.as_u64() {
-                    return n.clamp(1, 168);
-                }
-                if let Some(n) = val.as_f64() {
-                    return (n as u64).clamp(1, 168);
-                }
+            let val: Value = row.get(0);
+            if let Some(n) = val.as_u64() {
+                return n.clamp(1, 168);
+            }
+            if let Some(n) = val.as_f64() {
+                return (n as u64).clamp(1, 168);
             }
         }
     }

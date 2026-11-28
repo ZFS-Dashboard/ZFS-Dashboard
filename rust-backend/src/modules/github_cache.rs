@@ -263,15 +263,13 @@ pub async fn get_latest_release(
     // 1. Check Redis (with timeout to avoid hanging on slow Redis)
     if let Some(ref conn) = redis {
         let mut c = conn.clone();
-        if let Ok(val) = tokio::time::timeout(
+        if let Ok(Ok(Some(v))) = tokio::time::timeout(
             std::time::Duration::from_millis(200),
             c.get::<_, Option<String>>(&rkey),
         )
         .await
         {
-            if let Ok(Some(v)) = val {
-                return v;
-            }
+            return v;
         }
     }
 
@@ -302,16 +300,14 @@ pub async fn get_all_releases(
     // 1. Check Redis (with timeout to avoid hanging on slow Redis)
     if let Some(ref conn) = redis {
         let mut c = conn.clone();
-        if let Ok(val) = tokio::time::timeout(
+        if let Ok(Ok(Some(v))) = tokio::time::timeout(
             std::time::Duration::from_millis(200),
             c.get::<_, Option<String>>(&rkey),
         )
         .await
         {
-            if let Ok(Some(v)) = val {
-                if let Ok(arr) = serde_json::from_str::<Vec<Value>>(&v) {
-                    return arr;
-                }
+            if let Ok(arr) = serde_json::from_str::<Vec<Value>>(&v) {
+                return arr;
             }
         }
     }

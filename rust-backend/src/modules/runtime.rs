@@ -14,8 +14,8 @@ wasmtime::component::bindgen!({
     exports: { default: async },
 });
 
+use self::zfs_dashboard::module::host_api::{Host, HttpResponse};
 use super::net;
-use zfs_dashboard::module::host_api::{Host, HttpResponse};
 
 /// Per-run resource limits, enforced by the host.
 #[derive(Debug, Clone)]

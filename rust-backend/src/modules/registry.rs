@@ -215,16 +215,14 @@ pub async fn fetch_index_cached(
     if let Some(redis) = redis {
         let mut conn = redis.clone();
         let key = registry_cache_key(url);
-        if let Ok(cached) = tokio::time::timeout(
+        if let Ok(Ok(Some(json_str))) = tokio::time::timeout(
             std::time::Duration::from_millis(200),
             conn.get::<_, Option<String>>(&key),
         )
         .await
         {
-            if let Ok(Some(json_str)) = cached {
-                if let Ok(index) = serde_json::from_str::<RegistryIndex>(&json_str) {
-                    return Ok(index);
-                }
+            if let Ok(index) = serde_json::from_str::<RegistryIndex>(&json_str) {
+                return Ok(index);
             }
         }
     }

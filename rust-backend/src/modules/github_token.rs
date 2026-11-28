@@ -26,21 +26,19 @@ pub async fn init(pg: Option<&tokio_postgres::Client>) {
 
     // Fall back to DB
     if let Some(pg) = pg {
-        if let Ok(row) = pg
+        if let Ok(Some(r)) = pg
             .query_opt(
                 "SELECT value FROM app_settings WHERE key = 'github_token'",
                 &[],
             )
             .await
         {
-            if let Some(r) = row {
-                if let Some(token) = r.get::<_, serde_json::Value>(0).as_str() {
-                    let token = token.trim().to_string();
-                    if !token.is_empty() {
-                        *GITHUB_TOKEN.write().await = Some(token);
-                        tracing::info!("github_token: loaded from app_settings");
-                        return;
-                    }
+            if let Some(token) = r.get::<_, serde_json::Value>(0).as_str() {
+                let token = token.trim().to_string();
+                if !token.is_empty() {
+                    *GITHUB_TOKEN.write().await = Some(token);
+                    tracing::info!("github_token: loaded from app_settings");
+                    return;
                 }
             }
         }
