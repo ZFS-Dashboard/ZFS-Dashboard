@@ -61,13 +61,18 @@ Mock-Daten):
   Befehlsvorschau und denselben `POST /api/v1/pools`-Inhalt (nur die
   Reihenfolge der JSON-Schlüssel unterscheidet sich; das Backend liest die
   Felder per Name).
+- Resilver (Pool `backup`): Bestätigungsdialog pixelgleich, beide senden
+  `POST /api/v1/pools/backup/resilver`. Wie im alten UI ist der Button
+  deaktiviert, solange auf dem Pool ein Scrub läuft.
 - Weitere Interaktionstests je Seite (Formulare, Dialoge, Drag & Drop) mit
   Vergleich der gesendeten API-Requests.
 
 ## Docker
 
-Das Projekt hat ein Image (`ghcr.io/zfs-dashboard/zfs-dashboard`), das Backend
-und Frontend enthält; Postgres und Redis sind Standard-Images.
+`compose.yaml` verwendet drei Images. Gebaut wird davon nur eines:
+`ghcr.io/zfs-dashboard/zfs-dashboard` (Backend + Frontend, aus dem
+`Dockerfile`). `postgres:16-alpine` und `redis:7-alpine` sind unveränderte
+Standard-Images ohne `build:`-Abschnitt; es gibt kein weiteres Dockerfile.
 
 - Multi-Stage-Build nur mit Rust (`rust:1.97-alpine`, cargo-chef-Caching,
   `wasm-bindgen-cli`); Laufzeit-Image unverändert `alpine:3.20` (ZFS-2.2-ABI).
