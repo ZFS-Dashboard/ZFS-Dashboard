@@ -582,6 +582,20 @@ pub async fn set_pool_setting(
     )
     .await
 }
+// ── Pool disk spindown ───────────────────────────────────────────────────────
+
+/// `{pool, minutes (0 = off), hdparm_available, disks: [{device, name,
+/// rotational, supported, power_state, applied_minutes, error, pending}], warnings?}`
+pub async fn get_pool_spindown(name: &str) -> ApiResult<Value> {
+    get(&format!("/pools/{}/spindown", enc(name))).await
+}
+pub async fn set_pool_spindown(name: &str, minutes: u32) -> ApiResult<Value> {
+    put(
+        &format!("/pools/{}/spindown", enc(name)),
+        json!({ "minutes": minutes }),
+    )
+    .await
+}
 pub async fn get_pool_features(name: &str) -> ApiResult<Value> {
     get(&format!("/pools/{}/features", enc(name))).await
 }

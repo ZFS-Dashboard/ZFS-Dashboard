@@ -14,6 +14,7 @@ mod import;
 mod replace;
 mod settings;
 mod smart;
+mod spindown;
 
 use automount::AutoMountModal;
 use create::CreatePoolModal;

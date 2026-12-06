@@ -57,7 +57,7 @@ RUN CARGO_TARGET_DIR=/app/target ./web/build.sh
 # privileged), and the entrypoint migrates data from legacy host paths.
 FROM alpine:3.20
 
-RUN apk add --no-cache zfs util-linux smartmontools
+RUN apk add --no-cache zfs util-linux smartmontools hdparm
 
 COPY --from=backend-builder /app/target/release/zfs-dashboard /usr/local/bin/zfs-dashboard
 COPY --from=web-builder /app/web/dist /usr/share/zfs-dashboard/web

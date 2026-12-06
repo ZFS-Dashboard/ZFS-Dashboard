@@ -539,6 +539,7 @@ async fn main() {
         .merge(routes::auth::router(app_state.clone()))
         .merge(routes::settings::router(app_state.clone()))
         .merge(routes::pools::router(app_state.clone()))
+        .merge(routes::spindown::router())
         .merge(routes::datasets::router(app_state.clone()))
         .merge(routes::snapshots::router(app_state.clone()))
         .merge(routes::stats::router(app_state.clone()))

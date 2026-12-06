@@ -1,6 +1,7 @@
 //! Pool settings slide-in panel (scrub schedule, properties, destroy).
 
 use super::helpers::*;
+use super::spindown::DiskSpindownSettings;
 use crate::icons::Icon;
 use crate::js::Jv;
 use crate::notifications::{use_notifications, NotifType};
@@ -164,6 +165,11 @@ pub fn SettingsPopout(
     let destroy_input = RwSignal::new(String::new());
     let destroying = RwSignal::new(false);
     let pool = StoredValue::new(pool_name.clone());
+    let spindown_info = RwSignal::new(None::<serde_json::Value>);
+    let spindown_error = RwSignal::new(None::<String>);
+    let spindown_minutes = RwSignal::new(0u32);
+    let spindown_original = RwSignal::new(0u32);
+    let spindown_refreshing = RwSignal::new(false);
 
     request_animation_frame(move || visible.set(true));
 
@@ -190,15 +196,59 @@ pub fn SettingsPopout(
             }
             loading.set(false);
         });
+        // Spindown is independent: a failure here must not break the rest of the panel.
+        leptos::task::spawn_local(async move {
+            match crate::api::get_pool_spindown(&pool.get_value()).await {
+                Ok(res) => {
+                    let m = res.n("minutes") as u32;
+                    spindown_info.set(Some(res));
+                    spindown_error.set(None);
+                    spindown_minutes.set(m);
+                    spindown_original.set(m);
+                }
+                Err(e) => {
+                    spindown_info.set(None);
+                    spindown_error.set(Some(if e.is_empty() {
+                        "Failed to load spindown settings".into()
+                    } else {
+                        e
+                    }));
+                }
+            }
+        });
     };
     load();
 
-    let pending_count =
-        Memo::new(move |_| edits.with(|e| props.with(|p| changed_settings(e, p).len())));
+    let refresh_spindown = Callback::new(move |_| {
+        spindown_refreshing.set(true);
+        leptos::task::spawn_local(async move {
+            match crate::api::get_pool_spindown(&pool.get_value()).await {
+                Ok(res) => {
+                    spindown_info.set(Some(res));
+                    spindown_error.set(None);
+                }
+                Err(e) => spindown_error.set(Some(if e.is_empty() {
+                    "Failed to refresh spindown status".into()
+                } else {
+                    e
+                })),
+            }
+            spindown_refreshing.set(false);
+        });
+    });
+    let spindown_changed = move || {
+        spindown_error.with(|e| e.is_none()) && spindown_minutes.get() != spindown_original.get()
+    };
+
+    let pending_count = Memo::new(move |_| {
+        edits.with(|e| props.with(|p| changed_settings(e, p).len()))
+            + usize::from(spindown_changed())
+    });
 
     let handle_save = move || {
         let changed = edits.with_untracked(|e| props.with_untracked(|p| changed_settings(e, p)));
-        if changed.is_empty() {
+        let spin = spindown_changed();
+        if changed.is_empty() && !spin {
             close();
             return;
         }
@@ -218,6 +268,25 @@ pub fn SettingsPopout(
                 if let Some(Err(e)) = r {
                     result = Err(e);
                     break;
+                }
+            }
+            if result.is_ok() && spin {
+                match crate::api::set_pool_spindown(&name, spindown_minutes.get_untracked()).await {
+                    Ok(res) => {
+                        let failed: Vec<String> = res
+                            .arr("disks")
+                            .iter()
+                            .filter_map(|d| d.os("error").map(|e| format!("{}: {e}", d.s("name"))))
+                            .collect();
+                        if !failed.is_empty() {
+                            notif.notify(
+                                NotifType::Warning,
+                                "Spindown Partially Applied",
+                                failed.join("; "),
+                            );
+                        }
+                    }
+                    Err(e) => result = Err(e),
                 }
             }
             match result {
@@ -319,6 +388,19 @@ pub fn SettingsPopout(
                             .or_else(|| props.with(|p| map_get(p, SCRUB_SCHEDULE_KEY).map(String::from)))
                             .unwrap_or_else(|| "off".into()))
                         on_change=Callback::new(move |v: String| edits.update(|e| map_set(e, SCRUB_SCHEDULE_KEY, v)))
+                    />
+                </div>
+            </div>
+            <div style="padding-bottom: 4px;">
+                {section_header("Disk Spindown")}
+                <div style="margin-top: 12px;">
+                    <DiskSpindownSettings
+                        minutes=spindown_minutes
+                        on_change=Callback::new(move |m: u32| spindown_minutes.set(m))
+                        info=spindown_info
+                        load_error=spindown_error
+                        refreshing=spindown_refreshing
+                        on_refresh=refresh_spindown
                     />
                 </div>
             </div>

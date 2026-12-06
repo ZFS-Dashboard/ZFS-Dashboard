@@ -50,7 +50,8 @@ fn smart_body(data: Value, enriched: Option<EnrichedDisk>) -> impl IntoView {
             .map(|e| e.size_human.clone())
             .filter(|s| !s.is_empty())
     };
-    let is_online = !data.t("message");
+    let is_standby = data.s("power_mode") == "standby";
+    let is_online = !data.t("message") || is_standby;
 
     let zfs_state = data.os("zfs_disk_state");
     let in_pool = zfs_state.as_deref().is_some_and(|s| s != "NOT_IN_POOL");
@@ -124,9 +125,13 @@ fn smart_body(data: Value, enriched: Option<EnrichedDisk>) -> impl IntoView {
         <div style="display: flex; flex-direction: column; gap: 12px;">
             <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;">
                 {tile(health_border.to_string(), "Health", health_value, health_color)}
-                {tile(if is_online { "rgba(34,197,94,0.3)" } else { "var(--border)" }.to_string(), "Status",
-                    if is_online { "ONLINE" } else { "OFFLINE" }.to_string(),
-                    if is_online { "var(--success)" } else { "var(--danger)" })}
+                <div style=format!("background: var(--bg-elevated); border: 1px solid {}; border-radius: var(--radius); padding: 10px 12px; text-align: center;", if is_online { "rgba(34,197,94,0.3)" } else { "var(--border)" })>
+                    <div style=TILE_LBL>"Status"</div>
+                    <div style=format!("font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: {};", if is_standby { "var(--accent)" } else if is_online { "var(--success)" } else { "var(--danger)" })>
+                        {if is_standby { "STANDBY" } else if is_online { "ONLINE" } else { "OFFLINE" }}
+                    </div>
+                    {is_standby.then(|| view! { <div style="font-size: 9px; color: var(--text-muted); margin-top: 3px;">"Spun down"</div> })}
+                </div>
                 {tile(if temp.is_some_and(|t| t > 45.0) { "rgba(245,158,11,0.3)" } else { "var(--border)" }.to_string(), "Temp", temp_str, temp_color)}
                 {tile("var(--border)".to_string(), "Power-On", hours_str, "var(--text-primary)")}
             </div>

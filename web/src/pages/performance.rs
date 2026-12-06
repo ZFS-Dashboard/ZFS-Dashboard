@@ -868,10 +868,13 @@ fn smart_card(d: Value) -> impl IntoView {
     let temp = smart.g("temperature").get("current").cloned();
     let hours = smart.g("power_on_time").get("hours").cloned();
     let (healthy, failed) = smart_health(passed, zfs_state.as_deref());
+    let standby = smart.s("power_mode") == "standby";
     let status_label = if healthy {
         "PASSED"
     } else if failed {
         "FAIL"
+    } else if standby {
+        "STANDBY"
     } else {
         "N/A"
     };
@@ -922,6 +925,7 @@ fn smart_card(d: Value) -> impl IntoView {
                 <div style="display: flex; gap: 12px; font-size: 10px; color: var(--text-muted);">
                     {temp_v}
                     {hours_v}
+                        {standby.then(|| view! { <span style="color: var(--accent);">"Standby (spun down)"</span> })}
                 </div>
             </div>
         </div>
