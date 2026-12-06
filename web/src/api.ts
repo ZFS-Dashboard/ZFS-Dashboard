@@ -1,4 +1,4 @@
-import type { ActiveModule, CustomTab, ModuleMetricPoint, ModuleRun, StoreModule } from './types';
+import type { ActiveModule, CustomTab, ModuleMetricPoint, ModuleRun, PoolSpindown, StoreModule } from './types';
 import { clearModuleCache } from './utils/moduleCache';
 
 export interface ModuleDbSettings {
@@ -427,6 +427,16 @@ export const api = {
     request<{ message: string; pool: string; scope: string; prop: string; value: string }>(
       `/pools/${encodeURIComponent(name)}/settings`,
       { method: 'PUT', body: JSON.stringify({ scope, prop, value }) },
+    ),
+
+  // ── Pool Disk Spindown ─────────────────────────────────────────────────────
+  getPoolSpindown: (name: string) =>
+    request<PoolSpindown>(`/pools/${encodeURIComponent(name)}/spindown`),
+
+  setPoolSpindown: (name: string, minutes: number) =>
+    request<PoolSpindown & { message: string }>(
+      `/pools/${encodeURIComponent(name)}/spindown`,
+      { method: 'PUT', body: JSON.stringify({ minutes }) },
     ),
 
   getPoolFeatures: (name: string) =>

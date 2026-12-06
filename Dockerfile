@@ -35,7 +35,7 @@ RUN touch src/main.rs src/lib.rs && cargo build --release
 # alpine:latest/edge ships ZFS 2.4.x which breaks scrub against older kernel modules.
 FROM alpine:3.20
 
-RUN apk add --no-cache zfs util-linux smartmontools
+RUN apk add --no-cache zfs util-linux smartmontools hdparm
 
 COPY --from=backend-builder /app/target/release/zfs-dashboard /usr/local/bin/zfs-dashboard
 COPY --from=web-builder /app/dist /usr/share/zfs-dashboard/web

@@ -188,7 +188,7 @@ fn read_arc_hit_ratio() -> f64 {
     if total > 0 { (hits as f64 / total as f64) * 100.0 } else { 0.0 }
 }
 
-async fn get_pool_names() -> Vec<String> {
+pub(crate) async fn get_pool_names() -> Vec<String> {
     let output = tokio::process::Command::new("zpool")
         .args(["list", "-H", "-o", "name"])
         .output()
@@ -1073,6 +1073,7 @@ pub async fn run_metrics_worker(state: crate::state::AppState) {
         run_notifications_loop(state_notify),
         run_cache_warming_loop(state_warm),
         run_scrub_scheduler_loop(),
+        crate::routes::spindown::run_spindown_loop(),
     );
 }
 

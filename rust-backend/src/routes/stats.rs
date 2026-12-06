@@ -297,10 +297,53 @@ async fn find_zfs_disk_info(short_name: &str) -> Option<DiskZfsInfo> {
     None
 }
 
+/// Detects the "disk is in standby, skipped" result of `smartctl -n standby`.
+/// Only smartctl's own messages count: the JSON echoes our argv (including the
+/// word "standby"), and exit status 2 also means "device open failed".
+fn smartctl_reports_standby(parsed: Option<&Value>) -> bool {
+    let Some(j) = parsed else { return false };
+    if j.get("smart_status").is_some() {
+        return false;
+    }
+    j.pointer("/smartctl/messages")
+        .and_then(|m| m.as_array())
+        .map(|msgs| {
+            msgs.iter().any(|m| {
+                m.get("string")
+                    .and_then(|s| s.as_str())
+                    .map(|s| s.to_ascii_uppercase().contains("STANDBY MODE"))
+                    .unwrap_or(false)
+            })
+        })
+        .unwrap_or(false)
+}
+
+/// Only kernel block device names or /dev paths (incl. /dev/disk/by-id) that
+/// exist on this system are passed to smartctl.
+fn validate_smart_device(device: &str) -> Result<(), ApiError> {
+    // Accept plain kernel names (sda, nvme0n1) and /dev paths including
+    // /dev/disk/by-id/... symlinks, which the pool views pass in.
+    let name = device.strip_prefix("/dev/").unwrap_or(device);
+    let charset_ok = !name.is_empty()
+        && !name.starts_with('-')
+        && !name.contains("..")
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':' | '/'));
+    let exists = if name.contains('/') {
+        std::path::Path::new("/dev").join(name).exists()
+    } else {
+        std::path::Path::new("/sys/class/block").join(name).exists()
+    };
+    if !charset_ok || !exists {
+        return Err(ApiError::BadRequest(format!("Invalid device: {device}")));
+    }
+    Ok(())
+}
+
 async fn get_smart_data(
     State(state): State<AppState>,
     Path(device): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
+    validate_smart_device(&device)?;
     let dev_path = if device.starts_with('/') { device.clone() } else { format!("/dev/{}", device) };
     let cache_key = format!("zfs:smart:{}", device.replace('/', "_"));
 
@@ -351,19 +394,31 @@ async fn get_smart_data(
         return Ok(Json(result));
     }
 
-    // Run smartctl with a 10-second timeout to prevent blocking slow drives
+    // Run smartctl with a 10-second timeout to prevent blocking slow drives.
+    // `-n standby` makes smartctl skip instead of spinning up a
+    // sleeping disk, so merely viewing SMART data never wakes HDDs.
     let smartctl_future = tokio::process::Command::new("smartctl")
-        .args(["-i", "-H", "-A", "--json=c", &dev_path])
+        .args(["-n", "standby", "-i", "-H", "-A", "--json=c", &dev_path])
         .output();
 
+    let mut in_standby = false;
     let mut result = match tokio::time::timeout(
         tokio::time::Duration::from_secs(10),
         smartctl_future,
     ).await {
         Ok(Ok(out)) => {
             let json_str = String::from_utf8_lossy(&out.stdout);
-            serde_json::from_str::<Value>(&json_str)
-                .unwrap_or_else(|_| json!({ "smart_status": { "passed": null }, "message": "No SMART data available" }))
+            let parsed = serde_json::from_str::<Value>(&json_str).ok();
+            in_standby = smartctl_reports_standby(parsed.as_ref());
+            if in_standby {
+                json!({
+                    "smart_status": { "passed": null },
+                    "power_mode": "standby",
+                    "message": "Disk is in standby \u{2014} SMART skipped to avoid spinning it up"
+                })
+            } else {
+                parsed.unwrap_or_else(|| json!({ "smart_status": { "passed": null }, "message": "No SMART data available" }))
+            }
         }
         Ok(Err(e)) => {
             json!({ "smart_status": { "passed": null }, "message": format!("smartctl error: {}", e) })
@@ -385,13 +440,15 @@ async fn get_smart_data(
         map.insert("zfs_disk_pool".to_string(),  json!(zfs_pool));
     }
 
-    // Cache in Redis with 60s TTL
+    // Cache in Redis with 60s TTL (only 30s for the standby placeholder so the
+    // real data shows up soon after the disk wakes up)
+    let cache_ttl: u64 = if in_standby { 30 } else { 60 };
     if let Some(ref redis_conn) = state.redis {
         let mut conn = redis_conn.clone();
         if let Ok(json_str) = serde_json::to_string(&result) {
             let set_result = tokio::time::timeout(
                 std::time::Duration::from_millis(500),
-                conn.set_ex::<_, _, ()>(&cache_key, json_str, 60u64)
+                conn.set_ex::<_, _, ()>(&cache_key, json_str, cache_ttl)
             ).await;
             match set_result {
                 Ok(Err(e)) => warn!("Redis SET failed for {cache_key}: {e}"),

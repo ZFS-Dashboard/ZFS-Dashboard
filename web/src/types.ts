@@ -209,3 +209,25 @@ export interface ModuleRun {
   metrics_written: number;
   trigger: 'schedule' | 'manual';
 }
+
+export interface PoolSpindownDisk {
+  device: string;
+  name: string;
+  rotational: boolean;
+  supported: boolean;
+  /** "active/idle" | "standby" | "sleeping" | "unknown" */
+  power_state: string;
+  applied_minutes: number | null;
+  error: string | null;
+  /** true when the setting is not yet applied to this disk (applies once it wakes) */
+  pending: boolean;
+}
+
+export interface PoolSpindown {
+  pool: string;
+  /** 0 = off */
+  minutes: number;
+  hdparm_available: boolean;
+  disks: PoolSpindownDisk[];
+  warnings?: string[];
+}

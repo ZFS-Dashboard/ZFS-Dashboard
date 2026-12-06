@@ -1083,7 +1083,8 @@ export default function Performance({ stats, liveMetrics, serverTimeOffsetMs = 0
                 // Health: ZFS pool state is ground truth; SMART passed as fallback
                 const healthy = zfsState === 'ONLINE' || zfsState === 'AVAIL' || passed === true;
                 const failed  = passed === false || (zfsState && !['ONLINE','AVAIL','NOT_IN_POOL'].includes(zfsState));
-                const statusLabel = healthy ? 'PASSED' : failed ? 'FAIL' : 'N/A';
+                const standby = d.smart?.power_mode === 'standby';
+                const statusLabel = healthy ? 'PASSED' : failed ? 'FAIL' : standby ? 'STANDBY' : 'N/A';
                 const statusColor = healthy ? 'var(--success)' : failed ? 'var(--danger)' : 'var(--text-muted)';
 
                 // Role badge config
@@ -1119,6 +1120,7 @@ export default function Performance({ stats, liveMetrics, serverTimeOffsetMs = 0
                       <div style={{ display: 'flex', gap: 12, fontSize: 10, color: 'var(--text-muted)' }}>
                         {temp !== undefined && <span>Temp: <span style={{ color: temp > 50 ? 'var(--danger)' : 'var(--text-secondary)' }}>{temp}°C</span></span>}
                         {hours !== undefined && <span>Power-on: <span style={{ color: 'var(--text-secondary)' }}>{(hours/24).toFixed(0)}d</span></span>}
+                        {standby && <span style={{ color: 'var(--accent)' }}>Standby (spun down)</span>}
                       </div>
                     </div>
                   </div>

@@ -9,6 +9,7 @@ pub mod pools;
 pub mod properties;
 pub mod settings;
 pub mod snapshots;
+pub mod spindown;
 pub mod stats;
 pub mod volumes;
 pub mod notifications;

@@ -116,9 +116,11 @@ pub async fn run_startup_checks() {
     info!("--- System Resources ---");
     
     // 1. Check Binaries
-    let binaries = ["zfs", "zpool", "smartctl", "lsblk"];
+    let binaries = ["zfs", "zpool", "smartctl", "lsblk", "hdparm"];
     for bin in binaries {
-        match Command::new(bin).arg("--version").output() {
+        // hdparm has no `--version`; it only understands `-V`.
+        let version_flag = if bin == "hdparm" { "-V" } else { "--version" };
+        match Command::new(bin).arg(version_flag).output() {
             Ok(_) => info!("  ✅ Binary found: {}", bin),
             Err(_) => error!("  ❌ Binary NOT found: {}. Some features will fail!", bin),
         }

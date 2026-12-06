@@ -6,7 +6,7 @@ import {
   ArrowLeftRight, Download, Expand, RotateCcw, ChevronRight,
   Activity, Info, Cpu, Settings, Layers, Search,
 } from 'lucide-react';
-import { ZFSPool } from '../types';
+import { ZFSPool, PoolSpindown } from '../types';
 import { api, formatBytes, formatSpeed } from '../api';
 import { useNotifications } from '../context/NotificationContext';
 import PageTransition from './PageTransition';
@@ -460,7 +460,8 @@ function SmartModal({ device, onClose }: { device: string; onClose: () => void }
   const firmware  = data?.firmware_version || null;
   const capacityBytes: number | null = data?.user_capacity?.bytes ?? null;
   const sizeHuman = capacityBytes ? null : (enrichedDisk?.size_human || null);
-  const isOnline  = data !== null && !data?.message;
+  const isStandby = data?.power_mode === 'standby';
+  const isOnline  = data !== null && (!data?.message || isStandby);
 
   // ZFS pool state (ground truth): ONLINE / FAULTED / OFFLINE / DEGRADED / NOT_IN_POOL
   const zfsState: string | undefined = data?.zfs_disk_state;
@@ -524,7 +525,8 @@ function SmartModal({ device, onClose }: { device: string; onClose: () => void }
               {/* Online status */}
               <div style={{ background: 'var(--bg-elevated)', border: `1px solid ${isOnline ? 'rgba(34,197,94,0.3)' : 'var(--border)'}`, borderRadius: 'var(--radius)', padding: '10px 12px', textAlign: 'center' }}>
                 <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 5 }}>Status</div>
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, fontWeight: 700, color: isOnline ? 'var(--success)' : 'var(--danger)' }}>{isOnline ? 'ONLINE' : 'OFFLINE'}</div>
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, fontWeight: 700, color: isStandby ? 'var(--accent)' : isOnline ? 'var(--success)' : 'var(--danger)' }}>{isStandby ? 'STANDBY' : isOnline ? 'ONLINE' : 'OFFLINE'}</div>
+                {isStandby && <div style={{ fontSize: 9, color: 'var(--text-muted)', marginTop: 3 }}>Spun down</div>}
               </div>
               {/* Temperature */}
               <div style={{ background: 'var(--bg-elevated)', border: `1px solid ${temp !== undefined && temp > 45 ? 'rgba(245,158,11,0.3)' : 'var(--border)'}`, borderRadius: 'var(--radius)', padding: '10px 12px', textAlign: 'center' }}>
@@ -2291,6 +2293,179 @@ function ScrubScheduleSettings({
   );
 }
 
+/* ── Disk Spindown Settings UI ──────────────────────────────────────────────── */
+const SPINDOWN_MINUTES = [5, 10, 15, 20, 30, 60, 90, 120, 180, 240, 300];
+const SPINDOWN_DEFAULT_MINUTES = 20;
+
+function formatSpindownMinutes(m: number): string {
+  if (m < 60) return `${m} minutes`;
+  const h = m / 60;
+  return h === 1 ? '1 hour' : `${Number.isInteger(h) ? h : h.toFixed(1)} hours`;
+}
+
+function powerStateInfo(state: string): { label: string; color: string } {
+  switch (state) {
+    case 'standby':
+    case 'sleeping':
+      return { label: state === 'sleeping' ? 'Sleeping (spun down)' : 'Standby (spun down)', color: 'var(--success)' };
+    case 'active/idle':
+      return { label: 'Active / idle', color: 'var(--accent)' };
+    default:
+      return { label: 'Unknown (cannot verify)', color: 'var(--text-muted)' };
+  }
+}
+
+function DiskSpindownSettings({
+  minutes, onChange, info, loadError, refreshing, onRefresh,
+}: {
+  minutes: number;
+  onChange: (m: number) => void;
+  info: PoolSpindown | null;
+  loadError: string | null;
+  refreshing: boolean;
+  onRefresh: () => void;
+}) {
+  const enabled = minutes > 0;
+  const options = SPINDOWN_MINUTES.includes(minutes) || minutes === 0 ? SPINDOWN_MINUTES : [...SPINDOWN_MINUTES, minutes].sort((a, b) => a - b);
+
+  return (
+    <div style={{ paddingBottom: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+        <div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: enabled ? 'var(--accent)' : 'var(--text-primary)', fontFamily: 'var(--font-ui)' }}>
+            Spin Down Idle Disks
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-ui)', marginTop: 2, lineHeight: 1.5, paddingRight: 12 }}>
+            Idle time after which this pool's HDDs spin down (hdparm -S). SSDs are skipped.
+            Frequent pool access will keep the disks awake.
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-ui)', marginTop: 4, lineHeight: 1.5, paddingRight: 12 }}>
+            Disks only spin down when nothing writes to the pool — snapshots, scrubs, Docker/VMs or atime updates wake them.
+          </div>
+        </div>
+        <button
+          onClick={() => onChange(enabled ? 0 : SPINDOWN_DEFAULT_MINUTES)}
+          disabled={!!loadError}
+          style={{
+            width: 44, height: 22, borderRadius: 11, flexShrink: 0,
+            background: enabled ? 'var(--success)' : 'var(--bg-elevated)',
+            border: `1px solid ${enabled ? 'var(--success)' : 'var(--border)'}`,
+            position: 'relative', cursor: loadError ? 'not-allowed' : 'pointer', transition: 'all 0.2s',
+            opacity: loadError ? 0.5 : 1,
+          }}
+        >
+          <div style={{
+            position: 'absolute', top: 2,
+            left: enabled ? 22 : 2,
+            width: 16, height: 16, borderRadius: 8,
+            background: '#fff', transition: 'left 0.2s',
+          }} />
+        </button>
+      </div>
+
+      {loadError && (
+        <div style={{ fontSize: 11, color: 'var(--danger)', fontFamily: 'var(--font-ui)', marginBottom: 8 }}>
+          Spindown status unavailable: {loadError}
+        </div>
+      )}
+
+      {info && !info.hdparm_available && (
+        <div style={{
+          background: 'rgba(234,179,8,0.06)', border: '1px solid rgba(234,179,8,0.25)',
+          borderRadius: 'var(--radius-sm)', padding: '10px 12px', marginBottom: 10,
+          display: 'flex', gap: 8, alignItems: 'flex-start',
+        }}>
+          <AlertTriangle size={15} style={{ color: 'var(--warning)', flexShrink: 0, marginTop: 1 }} />
+          <span style={{ fontSize: 11, color: 'var(--warning)', fontFamily: 'var(--font-ui)', lineHeight: '1.4' }}>
+            <strong>hdparm not available</strong> in the backend environment. Spindown cannot be applied.
+          </span>
+        </div>
+      )}
+
+      {info?.warnings && info.warnings.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 8 }}>
+          {info.warnings.map((w, i) => (
+            <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 11, color: 'var(--warning)', fontFamily: 'var(--font-ui)', lineHeight: 1.4 }}>
+              <AlertTriangle size={12} style={{ flexShrink: 0, marginTop: 2 }} />
+              <span>{w}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <AnimatePresence>
+        {enabled && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            style={{ overflow: 'hidden' }}
+          >
+            <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '12px 16px', marginTop: 8 }}>
+              <label style={S.modal.label}>Spin down after</label>
+              <select style={S.modal.select} value={minutes} onChange={e => onChange(Number(e.target.value))}>
+                {options.map(m => <option key={m} value={m}>{formatSpindownMinutes(m)}</option>)}
+              </select>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {info && (
+        <div style={{ marginTop: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+            <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-muted)', fontFamily: 'var(--font-ui)' }}>
+              Disk power state
+            </span>
+            <button
+              onClick={onRefresh}
+              disabled={refreshing}
+              title="Refresh power states"
+              style={{ background: 'none', border: 'none', cursor: refreshing ? 'default' : 'pointer', color: 'var(--text-muted)', padding: 2, display: 'flex', alignItems: 'center' }}
+            >
+              <RefreshCw size={12} style={refreshing ? { animation: 'spin 1s linear infinite' } : undefined} />
+            </button>
+          </div>
+          {info.disks.length === 0 ? (
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-ui)' }}>No disks found for this pool</div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {info.disks.map(d => {
+                const ps = d.supported ? powerStateInfo(d.power_state) : { label: 'Not supported', color: 'var(--text-muted)' };
+                return (
+                  <div key={d.device} style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: '6px 10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 600, color: 'var(--text-primary)' }}>{d.name}</span>
+                      <span style={{
+                        fontSize: 9, fontWeight: 700, fontFamily: 'var(--font-mono)', letterSpacing: '0.06em',
+                        color: 'var(--text-muted)', border: '1px solid var(--border)', borderRadius: 3, padding: '0 5px',
+                      }}>{d.rotational ? 'HDD' : 'SSD'}</span>
+                      <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: ps.color, fontFamily: 'var(--font-ui)' }}>
+                        <span style={{ width: 7, height: 7, borderRadius: '50%', background: ps.color, flexShrink: 0 }} />
+                        {ps.label}
+                      </span>
+                    </div>
+                    {d.pending && (
+                      <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-ui)', marginTop: 4 }}>
+                        pending (applies when disk wakes)
+                      </div>
+                    )}
+                    {d.error && (
+                      <div style={{ fontSize: 10, color: d.supported ? 'var(--danger)' : 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginTop: 4, wordBreak: 'break-word' }}>
+                        {d.error}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ── Settings Popout (slide-in from right) ──────────────────────────────────── */
 function SettingsPopout({
   poolName,
@@ -2311,6 +2486,11 @@ function SettingsPopout({
   const [showDestroyDialog, setShowDestroyDialog] = useState(false);
   const [destroyInput,      setDestroyInput]      = useState('');
   const [destroying,        setDestroying]        = useState(false);
+  const [spindownInfo,      setSpindownInfo]      = useState<PoolSpindown | null>(null);
+  const [spindownError,     setSpindownError]     = useState<string | null>(null);
+  const [spindownMinutes,   setSpindownMinutes]   = useState(0);
+  const [spindownOriginal,  setSpindownOriginal]  = useState(0);
+  const [spindownRefreshing, setSpindownRefreshing] = useState(false);
 
   useEffect(() => { requestAnimationFrame(() => setVisible(true)); }, []);
 
@@ -2330,15 +2510,36 @@ function SettingsPopout({
     }).catch(err => {
       setError(err.message || 'Failed to load settings');
     }).finally(() => setLoading(false));
+    // Spindown is independent: a failure here must not break the rest of the popout.
+    api.getPoolSpindown(poolName).then(res => {
+      setSpindownInfo(res);
+      setSpindownError(null);
+      setSpindownMinutes(res.minutes);
+      setSpindownOriginal(res.minutes);
+    }).catch(err => {
+      setSpindownInfo(null);
+      setSpindownError(err.message || 'Failed to load spindown settings');
+    });
+  };
+
+  const refreshSpindown = () => {
+    setSpindownRefreshing(true);
+    api.getPoolSpindown(poolName).then(res => {
+      setSpindownInfo(res);
+      setSpindownError(null);
+    }).catch(err => {
+      setSpindownError(err.message || 'Failed to refresh spindown status');
+    }).finally(() => setSpindownRefreshing(false));
   };
 
   useEffect(() => { load(); }, [poolName]);
 
-  const pendingCount = Object.entries(edits).filter(([k, v]) => v !== (props[k] ?? '')).length;
+  const spindownChanged = !spindownError && spindownMinutes !== spindownOriginal;
+  const pendingCount = Object.entries(edits).filter(([k, v]) => v !== (props[k] ?? '')).length + (spindownChanged ? 1 : 0);
 
   const handleSave = async () => {
     const changed = Object.entries(edits).filter(([k, v]) => v !== (props[k] ?? ''));
-    if (changed.length === 0) { close(); return; }
+    if (changed.length === 0 && !spindownChanged) { close(); return; }
     setSaving(true);
     try {
       for (const [k, v] of changed) {
@@ -2350,6 +2551,17 @@ function SettingsPopout({
         }
         const def = POOL_PROP_DEFS.find(d => d.name === k);
         if (def) await api.setPoolSetting(poolName, def.scope, k, v);
+      }
+      if (spindownChanged) {
+        const res = await api.setPoolSpindown(poolName, spindownMinutes);
+        const failed = (res.disks || []).filter(d => d.error);
+        if (failed.length > 0) {
+          notify({
+            type: 'warning',
+            title: 'Spindown Partially Applied',
+            message: failed.map(d => `${d.name}: ${d.error}`).join('; '),
+          });
+        }
       }
       onSaved();
       close();
@@ -2449,6 +2661,19 @@ function SettingsPopout({
                   <ScrubScheduleSettings
                     value={edits['zfsmanager:scrub_schedule'] ?? props['zfsmanager:scrub_schedule'] ?? 'off'}
                     onChange={v => setEdits(e => ({ ...e, 'zfsmanager:scrub_schedule': v }))}
+                  />
+                </div>
+              </div>
+              <div style={{ paddingBottom: 4 }}>
+                {sectionHeader('Disk Spindown')}
+                <div style={{ marginTop: 12 }}>
+                  <DiskSpindownSettings
+                    minutes={spindownMinutes}
+                    onChange={setSpindownMinutes}
+                    info={spindownInfo}
+                    loadError={spindownError}
+                    refreshing={spindownRefreshing}
+                    onRefresh={refreshSpindown}
                   />
                 </div>
               </div>
