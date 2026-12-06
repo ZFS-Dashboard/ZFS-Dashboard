@@ -65,8 +65,9 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ github.repository }}
           tags: |
             type=semver,pattern={{version}}
-            # Liest die Version direkt aus der Cargo.toml, wenn auf main gepusht wird
-            type=raw,value=${{ steps.cargo_version.outputs.version }},enable=${{ github.ref == 'refs/heads/main' }}
+            # Versions-Tag (z. B. 1.1.0) nur beim Release-Commit von release-please,
+            # damit normale Pushes auf main ein veröffentlichtes Release nicht überschreiben.
+            type=raw,value=${{ steps.cargo_version.outputs.version }},enable=${{ github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'chore(main): release') }}
             # Nutzt immer den oben extrahierten Branch-Namen als Tag
             type=raw,value=${{ steps.extract_branch.outputs.branch }}
             # Optional: Immer noch den kurzen SHA-Tag mitgeben (gute Praxis)
