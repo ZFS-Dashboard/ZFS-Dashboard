@@ -1433,6 +1433,7 @@ pub async fn warm_list_caches(state: &crate::state::AppState) {
         None => return,
     };
     let mut conn = redis.clone();
+    let capacities = crate::capacity::load().await;
 
     // Run all four ZFS list commands in parallel
     let (pools_out, datasets_out, snaps_out, vols_out) = tokio::join!(
@@ -1514,7 +1515,7 @@ pub async fn warm_list_caches(state: &crate::state::AppState) {
                 .map(|line| {
                     let c: Vec<&str> = line.split('\t').collect();
                     let name = c.first().copied().unwrap_or("");
-                    serde_json::json!({
+                    let mut entry = serde_json::json!({
                         "name": name, "size": c.get(1).unwrap_or(&""),
                         "alloc": c.get(2).unwrap_or(&""), "free": c.get(3).unwrap_or(&""),
                         "frag": c.get(4).unwrap_or(&""), "cap": c.get(5).unwrap_or(&""),
@@ -1522,7 +1523,9 @@ pub async fn warm_list_caches(state: &crate::state::AppState) {
                         "altroot": c.get(8).unwrap_or(&""),
                         "available_bytes": avail_map.get(name).copied().unwrap_or(0),
                         "used_bytes": used_map.get(name).copied().unwrap_or(0),
-                    })
+                    });
+                    capacities.annotate_pool(&mut entry);
+                    entry
                 })
                 .collect();
             let payload = serde_json::json!({ "pools": pools });
@@ -1545,14 +1548,16 @@ pub async fn warm_list_caches(state: &crate::state::AppState) {
                     if name.contains("/.system") || name.contains("/ix-apps") {
                         return None;
                     }
-                    Some(serde_json::json!({
+                    let mut entry = serde_json::json!({
                         "name": name, "used": c.get(1).unwrap_or(&""),
                         "available": c.get(2).unwrap_or(&""), "refer": c.get(3).unwrap_or(&""),
                         "mountpoint": c.get(4).unwrap_or(&""),
                         "compression": c.get(5).unwrap_or(&"off"),
                         "dedup": c.get(6).unwrap_or(&"off"),
                         "readonly": c.get(7).unwrap_or(&"off"),
-                    }))
+                    });
+                    capacities.annotate_dataset(&mut entry);
+                    Some(entry)
                 })
                 .collect();
             let payload = serde_json::json!({ "datasets": datasets });

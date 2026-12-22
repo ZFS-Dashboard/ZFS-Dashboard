@@ -541,8 +541,8 @@ mod tests {
         assert_eq!(get_bw_scale(2e6).unit, "TB/s");
         assert_eq!(get_gb_scale(100.0).unit, "GB");
         assert_eq!(get_gb_scale(28_000.0).unit, "TB");
-        assert_eq!(get_bw_scale(1.0).fmt(1.0), "1 MB/s");
-        assert_eq!(get_gb_scale(1.0).fmt(1536.0), "1.5 TB");
+        assert_eq!(get_bw_scale(1.0).fmt(1.0), "1 MiB/s");
+        assert_eq!(get_gb_scale(1.0).fmt(1536.0), "1.5 TiB");
         assert_eq!(fmt_bw(0.0), "0 B/s");
     }
 
@@ -562,7 +562,7 @@ mod tests {
         assert_eq!(fmt_time_remaining(3650.0, 1.0), "in ~10 years");
         assert_eq!(fmt_time_remaining(2.5, 1.0), "in ~3 days");
         assert_eq!(fmt_rate_gb_day(0.0), "< 1 MB/day");
-        assert_eq!(fmt_rate_gb_day(2.0), "2 GB/day");
+        assert_eq!(fmt_rate_gb_day(2.0), "2 GiB/day");
         assert_eq!(forecast_color(10.0), "var(--danger)");
         assert_eq!(forecast_color(100.0), "var(--warning)");
         assert_eq!(forecast_color(1000.0), "var(--success)");

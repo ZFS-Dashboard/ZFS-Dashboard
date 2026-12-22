@@ -1132,7 +1132,7 @@ mod tests {
         assert_eq!(dataset_of("a/b@c"), "a/b");
         assert_eq!(snapshot_part("a/b@c"), "c");
         assert_eq!(snapshot_part("plain"), "plain");
-        assert_eq!(used_label(&json!({"used": "1024"})), "1 KB");
+        assert_eq!(used_label(&json!({"used": "1024"})), "1 KiB");
         assert_eq!(used_label(&json!({"used": "0"})), "0");
         assert_eq!(used_label(&json!({"used": 0})), "0 B");
         assert_eq!(used_label(&json!({"used": "1.5M"})), "1.5M");

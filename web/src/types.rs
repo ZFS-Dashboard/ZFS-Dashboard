@@ -24,6 +24,20 @@ pub struct ZfsPool {
     pub raw: Value,
 }
 
+impl ZfsPool {
+    /// Factor from the ZFS size values to the corrected ones, for sizes the
+    /// backend stores in ZFS terms such as growth rates. 1 when not corrected.
+    pub fn capacity_factor(&self) -> f64 {
+        use crate::js::Jv;
+        let zfs = self.raw.n("available_bytes");
+        if zfs > 0.0 && self.raw.t("usable_available_bytes") {
+            self.available_bytes / zfs
+        } else {
+            1.0
+        }
+    }
+}
+
 /// A dataset as displayed in the UI (mapped from `/api/v1/datasets`).
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct ZfsDataset {

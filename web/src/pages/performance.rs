@@ -803,7 +803,16 @@ fn storage_history_widget(c: Ctx) -> impl IntoView {
     let forecast = move || {
         let last_free = corrected.with(|d| d.last().map(|p| p.free).unwrap_or(0.0));
         let last_free = if last_free.is_nan() { 0.0 } else { last_free };
-        let rate = c.capacity_data.with(|d| avg_write_gb_per_day(d));
+        // The history holds ZFS values; free space above is the corrected one.
+        let ep = c.effective_pool.get();
+        let factor = c.app.pools.with(|pools| {
+            pools
+                .iter()
+                .find(|p| p.name == ep)
+                .or(pools.first())
+                .map_or(1.0, |p| p.capacity_factor())
+        });
+        let rate = c.capacity_data.with(|d| avg_write_gb_per_day(d)) * factor;
         if rate > 0.000001 && last_free > 0.0 {
             let days = last_free / rate;
             let date = fmt_dmy(c.server_now.get_untracked() + days * 86_400_000.0);

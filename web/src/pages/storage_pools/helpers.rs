@@ -488,7 +488,14 @@ impl EnrichedDisk {
     pub fn list(res: &Value) -> Vec<EnrichedDisk> {
         res.arr("disks")
             .into_iter()
-            .map(|d| serde_json::from_value(d).unwrap_or_default())
+            .map(|d| {
+                let mut disk: EnrichedDisk = serde_json::from_value(d).unwrap_or_default();
+                // Format here, so that the size follows the selected units.
+                if disk.size_bytes > 0.0 {
+                    disk.size_human = format_bytes(disk.size_bytes);
+                }
+                disk
+            })
             .collect()
     }
     pub fn pool_name(&self) -> Option<&str> {
@@ -1097,7 +1104,7 @@ mod tests {
         assert_eq!(pct, 50.0);
         assert_eq!(
             label,
-            "Rewriting: 1 KB / 2 KB at 1 KB/s, 50.00% done, 00:00:01 to go"
+            "Rewriting: 1 KiB / 2 KiB at 1 KiB/s, 50.00% done, 00:00:01 to go"
         );
         // No speed and no elapsed time → 100 MiB/s assumption.
         let (pct, _) =

@@ -192,11 +192,11 @@ mod tests {
         let c = row_cells(&r);
         assert_eq!(c[0], "tank");
         assert_eq!(c[1], "sda");
-        assert_eq!(c[2], "12.5 MB/s");
+        assert_eq!(c[2], "12.5 MiB/s");
         assert_eq!(c[3], "0 B/s");
         assert_eq!(c[4], "0");
         assert_eq!(c[5], "62");
-        assert_eq!(c[6], "1.5 GB");
+        assert_eq!(c[6], "1.5 GiB");
         assert_eq!(c[7], "0 B");
     }
 }

@@ -555,6 +555,8 @@ async fn list_pools(State(state): State<AppState>) -> Result<Json<Value>, ApiErr
         })
         .collect();
 
+    let capacities = crate::capacity::load().await;
+
     let pools: Vec<Value> = raw
         .lines()
         .filter(|l| !l.trim().is_empty())
@@ -563,7 +565,7 @@ async fn list_pools(State(state): State<AppState>) -> Result<Json<Value>, ApiErr
             let name = c.first().copied().unwrap_or("");
             let available_bytes = avail_map.get(name).copied().unwrap_or(0);
             let used_bytes = used_map.get(name).copied().unwrap_or(0);
-            json!({
+            let mut entry = json!({
                 "name":            name,
                 "size":            c.get(1).unwrap_or(&""),
                 "alloc":           c.get(2).unwrap_or(&""),
@@ -575,7 +577,9 @@ async fn list_pools(State(state): State<AppState>) -> Result<Json<Value>, ApiErr
                 "altroot":         c.get(8).unwrap_or(&""),
                 "available_bytes": available_bytes,
                 "used_bytes":      used_bytes,
-            })
+            });
+            capacities.annotate_pool(&mut entry);
+            entry
         })
         .collect();
     let result = json!({ "pools": pools });

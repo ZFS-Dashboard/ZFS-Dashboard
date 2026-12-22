@@ -339,6 +339,8 @@ pub(crate) struct SelStats {
     pub health_color: String,
     pub datasets: usize,
     pub snapshots: usize,
+    /// Tooltip with the ZFS values when the shown ones are corrected.
+    pub capacity_note: String,
 }
 
 pub(crate) struct Totals {
@@ -346,6 +348,19 @@ pub(crate) struct Totals {
     pub used_storage: f64,
     pub raw_capacity: f64,
     pub raw_used: f64,
+}
+
+/// The original ZFS values of the pools, or "" when nothing was corrected.
+fn capacity_note(pools: &[ZfsPool]) -> String {
+    if !pools.iter().any(|p| p.raw.t("usable_used_bytes")) {
+        return String::new();
+    }
+    let sum = |key: &str| format_bytes(pools.iter().map(|p| p.raw.n(key)).sum());
+    format!(
+        "Corrected for RAIDZ expansion. Free space is estimated from the current mix of block sizes. ZFS reports {} used, {} available.",
+        sum("used_bytes"),
+        sum("available_bytes"),
+    )
 }
 
 pub(crate) fn compute_sel_stats(
@@ -433,6 +448,10 @@ pub(crate) fn compute_sel_stats(
             }
         }
     };
+    let capacity_note = match ms {
+        Some(p) => capacity_note(std::slice::from_ref(p)),
+        None => capacity_note(pools),
+    };
     let filter = multi && !eff.is_empty();
     let ds_prefix = format!("{eff}/");
     let snap_prefix = format!("{eff}@");
@@ -478,6 +497,7 @@ pub(crate) fn compute_sel_stats(
         health_color: health_color.into(),
         datasets: n_datasets,
         snapshots: n_snapshots,
+        capacity_note,
     }
 }
 
@@ -645,9 +665,10 @@ fn StatCard(
     icon: &'static str,
     #[prop(into)] color: Signal<String>,
     #[prop(default = 130.0)] min_height: f64,
+    #[prop(optional, into)] tooltip: Signal<String>,
 ) -> impl IntoView {
     view! {
-        <div style=format!("background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg); min-height: {}px; position: relative;", fmt_num(min_height))>
+        <div title=move || Some(tooltip.get()).filter(|t| !t.is_empty()) style=format!("background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg); min-height: {}px; position: relative;", fmt_num(min_height))>
             <div style=move || {
                 let c = color.get();
                 format!("position: absolute; top: 12px; right: 12px; width: 28px; height: 28px; background: color-mix(in srgb, {c} 12%, transparent); border: 1px solid color-mix(in srgb, {c} 25%, transparent); border-radius: var(--radius); display: flex; align-items: center; justify-content: center;")
@@ -1282,6 +1303,7 @@ fn render_widget(id: &str, cx: Ctx) -> AnyView {
 
 fn render_stats_row(cx: Ctx) -> impl IntoView {
     let s = cx.sel;
+    let note = Signal::derive(move || s.with(|s| s.capacity_note.clone()));
     view! {
         <div class="stats-row-5">
             <StatCard
@@ -1289,6 +1311,7 @@ fn render_stats_row(cx: Ctx) -> impl IntoView {
                 value=Signal::derive(move || format_bytes_dec(s.with(|s| s.capacity), 2))
                 sub=Signal::derive(move || s.with(|s| format!("{} used · {}% raw", format_bytes_dec(s.used_storage, 2), to_fixed(s.raw_pct, 2))))
                 icon="HardDrive"
+                tooltip=note
                 color=Signal::derive(move || usage_color(s.with(|s| s.usage_pct)))
             />
             <StatCard
@@ -1310,13 +1333,15 @@ fn render_stats_row(cx: Ctx) -> impl IntoView {
                 value=Signal::derive(move || format_bytes_dec(s.with(|s| s.used_bytes), 2))
                 sub=Signal::derive(move || format!("Raw (incl. parity): {}", format_bytes_dec(s.with(|s| s.raw_used), 2)))
                 icon="Database"
+                tooltip=note
                 color=Signal::derive(move || usage_color(s.with(|s| s.usage_pct)))
             />
             <StatCard
                 label="Available Space"
                 value=Signal::derive(move || fmt_usable_space(s.with(|s| s.avail_bytes)))
-                sub=Signal::derive(move || format!("{}% free", to_fixed(s.with(|s| s.pct_free), 2)))
+                sub=Signal::derive(move || s.with(|s| format!("{}% free{}", to_fixed(s.pct_free, 2), if s.capacity_note.is_empty() { "" } else { " · estimated" })))
                 icon="TrendingUp"
+                tooltip=note
                 min_height=160.0
                 color=Signal::derive(move || {
                     match cx.fill_pred.with(|p| p.as_ref().map(|p| p.color.clone())).as_deref() {
@@ -1855,6 +1880,15 @@ mod tests {
     }
 
     #[test]
+    fn capacity_note_only_for_corrected_pools() {
+        let plain = pool("a", "ONLINE", 1.0, 1.0);
+        assert_eq!(capacity_note(std::slice::from_ref(&plain)), "");
+        let mut fixed = plain.clone();
+        fixed.raw = json!({"used_bytes": 1024, "available_bytes": 2048, "usable_used_bytes": 1500});
+        assert!(capacity_note(&[plain, fixed]).ends_with("1 KiB used, 2 KiB available."));
+    }
+
+    #[test]
     fn days_formatting() {
         assert_eq!(fmt_days(3.5), "~4 days");
         assert_eq!(fmt_days(2.5), "~3 days");
@@ -1868,7 +1902,7 @@ mod tests {
         assert_eq!(fmt_time_until_full(107.0), "in ~4 months");
         assert_eq!(fmt_time_until_full(1000.0), "in ~3 years");
         assert_eq!(fmt_usable_space(0.0), "—");
-        assert_eq!(fmt_usable_space(1024.0), "1 KB");
+        assert_eq!(fmt_usable_space(1024.0), "1 KiB");
     }
 
     #[test]
@@ -1915,11 +1949,11 @@ mod tests {
         assert_eq!(pct, 50.0);
         assert_eq!(
             label,
-            "Rewriting: 1 KB / 2 KB at 512 B/s, 50.00% done, 00:00:02 to go"
+            "Rewriting: 1 KiB / 2 KiB at 512 B/s, 50.00% done, 00:00:02 to go"
         );
         // No speed and no elapsed time → assumed 100 MiB/s.
         let (_, label) = compute_rewrite_dash(&json!({"total_bytes": 0, "processed_bytes": 0}));
-        assert!(label.contains("at 100 MB/s"), "{label}");
+        assert!(label.contains("at 100 MiB/s"), "{label}");
     }
 
     #[test]

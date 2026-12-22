@@ -8,3 +8,4 @@ pub mod module_database_section;
 pub mod module_widget_renderer;
 pub mod physical_disks_table;
 pub mod sidebar;
+pub mod unit_switch;
