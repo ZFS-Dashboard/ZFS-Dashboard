@@ -179,6 +179,7 @@ async fn list_datasets(State(state): State<AppState>) -> Result<Json<Value>, Api
         "name,used,avail,refer,mountpoint,compression,dedup,readonly",
     ])
     .await?;
+    let capacities = crate::capacity::load().await;
     let datasets: Vec<Value> = raw
         .lines()
         .filter(|l| !l.trim().is_empty())
@@ -190,7 +191,7 @@ async fn list_datasets(State(state): State<AppState>) -> Result<Json<Value>, Api
                 return None;
             }
 
-            Some(json!({
+            let mut entry = json!({
                 "name":        name,
                 "used":        c.get(1).unwrap_or(&""),
                 "available":   c.get(2).unwrap_or(&""),
@@ -199,7 +200,9 @@ async fn list_datasets(State(state): State<AppState>) -> Result<Json<Value>, Api
                 "compression": c.get(5).unwrap_or(&"off"),
                 "dedup":       c.get(6).unwrap_or(&"off"),
                 "readonly":    c.get(7).unwrap_or(&"off"),
-            }))
+            });
+            capacities.annotate_dataset(&mut entry);
+            Some(entry)
         })
         .collect();
     let result = json!({ "datasets": datasets });

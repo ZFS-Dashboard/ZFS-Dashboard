@@ -40,9 +40,14 @@ pub fn page_title(path: &str) -> &'static str {
 }
 
 /// Map a raw `/api/v1/pools` entry to the UI model (same rules as App.tsx).
+/// The backend adds `usable_*` where RAIDZ expansion skews the ZFS values.
 pub fn map_pool(p: &Value) -> ZfsPool {
-    let avail = p.n("available_bytes");
-    let used = p.n("used_bytes");
+    let avail = p
+        .on("usable_available_bytes")
+        .unwrap_or_else(|| p.n("available_bytes"));
+    let used = p
+        .on("usable_used_bytes")
+        .unwrap_or_else(|| p.n("used_bytes"));
     ZfsPool {
         name: p.s("name"),
         size: format_bytes_dec(avail + used, 2),
@@ -67,19 +72,28 @@ pub fn map_dataset(d: &Value) -> ZfsDataset {
     } else {
         d.g("avail")
     };
+    let avail = d
+        .on("usable_available_bytes")
+        .unwrap_or_else(|| js_number(avail_v));
+    let used = d
+        .on("usable_used_bytes")
+        .unwrap_or_else(|| js_number(d.g("used")));
+    let refer = d
+        .on("usable_refer_bytes")
+        .unwrap_or_else(|| js_number(d.g("refer")));
     let ro = d.g("readonly");
     ZfsDataset {
         id: d.s("name"),
         name: d.s("name"),
-        used: format_bytes(js_number(d.g("used"))),
-        avail: format_bytes(js_number(avail_v)),
-        refer: format_bytes(js_number(d.g("refer"))),
+        used: format_bytes(used),
+        avail: format_bytes(avail),
+        refer: format_bytes(refer),
         mountpoint: d.s("mountpoint"),
         compression: d.os("compression").unwrap_or_else(|| "lz4".into()),
         dedup: d.os("dedup").unwrap_or_else(|| "off".into()),
         readonly: ro.as_str() == Some("on") || ro.as_bool() == Some(true),
-        used_bytes: d.n("used"),
-        avail_bytes: or0(js_number(avail_v)),
+        used_bytes: or0(used),
+        avail_bytes: or0(avail),
     }
 }
 
@@ -795,6 +809,20 @@ mod tests {
         assert_eq!(p.frag, 3.0);
         assert_eq!(p.dedup, "1.00x");
         assert_eq!(p.raid_type, "ZFS Pool");
+    }
+
+    #[test]
+    fn corrected_capacity_wins_over_zfs_values() {
+        let p = map_pool(
+            &json!({"name": "tank", "available_bytes": 1024, "used_bytes": 1024, "usable_available_bytes": 3072, "usable_used_bytes": 2048}),
+        );
+        assert_eq!((p.used_bytes, p.available_bytes), (2048.0, 3072.0));
+        assert_eq!(p.size, "5 KB");
+        let d = map_dataset(
+            &json!({"name": "tank/a", "used": "1024", "available": "1024", "refer": "1024", "usable_used_bytes": 2048, "usable_available_bytes": 3072, "usable_refer_bytes": 1536}),
+        );
+        assert_eq!((d.used_bytes, d.avail_bytes), (2048.0, 3072.0));
+        assert_eq!(d.refer, "1.5 KB");
     }
 
     #[test]
