@@ -1885,7 +1885,7 @@ mod tests {
         assert_eq!(capacity_note(std::slice::from_ref(&plain)), "");
         let mut fixed = plain.clone();
         fixed.raw = json!({"used_bytes": 1024, "available_bytes": 2048, "usable_used_bytes": 1500});
-        assert!(capacity_note(&[plain, fixed]).ends_with("1 KB used, 2 KB available."));
+        assert!(capacity_note(&[plain, fixed]).ends_with("1 KiB used, 2 KiB available."));
     }
 
     #[test]
@@ -1902,7 +1902,7 @@ mod tests {
         assert_eq!(fmt_time_until_full(107.0), "in ~4 months");
         assert_eq!(fmt_time_until_full(1000.0), "in ~3 years");
         assert_eq!(fmt_usable_space(0.0), "—");
-        assert_eq!(fmt_usable_space(1024.0), "1 KB");
+        assert_eq!(fmt_usable_space(1024.0), "1 KiB");
     }
 
     #[test]
@@ -1949,11 +1949,11 @@ mod tests {
         assert_eq!(pct, 50.0);
         assert_eq!(
             label,
-            "Rewriting: 1 KB / 2 KB at 512 B/s, 50.00% done, 00:00:02 to go"
+            "Rewriting: 1 KiB / 2 KiB at 512 B/s, 50.00% done, 00:00:02 to go"
         );
         // No speed and no elapsed time → assumed 100 MiB/s.
         let (_, label) = compute_rewrite_dash(&json!({"total_bytes": 0, "processed_bytes": 0}));
-        assert!(label.contains("at 100 MB/s"), "{label}");
+        assert!(label.contains("at 100 MiB/s"), "{label}");
     }
 
     #[test]

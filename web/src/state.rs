@@ -8,6 +8,8 @@ use crate::types::{CurrentStats, StatPoint, ZfsDataset, ZfsLog, ZfsPool};
 use leptos::prelude::*;
 use serde_json::Value;
 
+const UNITS_KEY: &str = "zfs_size_units";
+
 #[derive(Clone, Copy)]
 pub struct AppState {
     pub pools: RwSignal<Vec<ZfsPool>>,
@@ -32,10 +34,14 @@ pub struct AppState {
     pub is_default_password: RwSignal<bool>,
     /// Incrementing this triggers `fetchData()` (the old `onRefresh` prop).
     pub refresh_tick: RwSignal<u64>,
+    /// Sizes in TB (powers of 1000) instead of TiB (powers of 1024).
+    pub decimal_units: RwSignal<bool>,
 }
 
 impl AppState {
     pub fn new() -> Self {
+        let decimal_units = crate::dom::ls_get(UNITS_KEY).as_deref() == Some("decimal");
+        crate::format::set_decimal_units(decimal_units);
         Self {
             pools: RwSignal::new(vec![]),
             datasets: RwSignal::new(vec![]),
@@ -58,12 +64,25 @@ impl AppState {
             ),
             is_default_password: RwSignal::new(false),
             refresh_tick: RwSignal::new(0),
+            decimal_units: RwSignal::new(decimal_units),
         }
     }
 
     /// `onRefresh()` — re-fetch pools, datasets, snapshots, … now.
     pub fn refresh(&self) {
         self.refresh_tick.update(|t| *t += 1);
+    }
+
+    /// Selects and remembers the size units. The main view re-mounts on this
+    /// signal, and the refresh re-formats the sizes stored in the state.
+    pub fn select_units(&self, decimal: bool) {
+        if self.decimal_units.get_untracked() == decimal {
+            return;
+        }
+        crate::dom::ls_set(UNITS_KEY, if decimal { "decimal" } else { "binary" });
+        crate::format::set_decimal_units(decimal);
+        self.refresh();
+        self.decimal_units.set(decimal);
     }
 
     /// `onSelectPool(name)` — select and remember the default pool.

@@ -447,7 +447,7 @@ mod tests {
     fn format_val_units() {
         assert_eq!(format_val(f64::NAN, None), "N/A");
         assert_eq!(format_val(f64::NAN, Some("bytes")), "N/A");
-        assert_eq!(format_val(1536.0, Some("bytes")), "1.5 KB");
+        assert_eq!(format_val(1536.0, Some("bytes")), "1.5 KiB");
         assert_eq!(format_val(0.0, Some("bytes")), "0 B");
         assert_eq!(format_val(12.345, Some("MB/s")), "12.3 MB/s");
         assert_eq!(format_val(1.0, Some("GB/s")), "1.0 GB/s");

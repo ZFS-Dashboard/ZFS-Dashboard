@@ -266,6 +266,7 @@ fn TopBar(
             </span>
 
             <div style=format!("display: flex; align-items: center; gap: {}px;", if has_menu { 4 } else { 16 })>
+                <crate::components::unit_switch::UnitSwitch />
                 <div style="position: relative;" node_ref=dropdown_ref>
                     <button
                         on:click=move |_| dropdown_open.update(|o| *o = !*o)
@@ -787,7 +788,10 @@ pub fn App() -> impl IntoView {
             {move || match screen.get() {
                 Screen::Connecting => view! { <ConnectionScreen /> }.into_any(),
                 Screen::Login => view! { <Login on_login=handle_login /> }.into_any(),
-                Screen::Main => main_view().into_any(),
+                Screen::Main => {
+                    app.decimal_units.track();
+                    main_view().into_any()
+                }
             }}
         </NotificationProvider>
     }
@@ -803,8 +807,8 @@ mod tests {
         let p = map_pool(
             &json!({"name": "tank", "available_bytes": "1073741824", "used_bytes": 1073741824u64, "cap": "50%", "frag": "3", "health": "ONLINE"}),
         );
-        assert_eq!(p.size, "2 GB");
-        assert_eq!(p.alloc, "1 GB");
+        assert_eq!(p.size, "2 GiB");
+        assert_eq!(p.alloc, "1 GiB");
         assert_eq!(p.cap, 50.0);
         assert_eq!(p.frag, 3.0);
         assert_eq!(p.dedup, "1.00x");
@@ -817,12 +821,13 @@ mod tests {
             &json!({"name": "tank", "available_bytes": 1024, "used_bytes": 1024, "usable_available_bytes": 3072, "usable_used_bytes": 2048}),
         );
         assert_eq!((p.used_bytes, p.available_bytes), (2048.0, 3072.0));
-        assert_eq!(p.size, "5 KB");
+        assert_eq!(p.size, "5 KiB");
+        assert_eq!(p.capacity_factor(), 3.0);
         let d = map_dataset(
             &json!({"name": "tank/a", "used": "1024", "available": "1024", "refer": "1024", "usable_used_bytes": 2048, "usable_available_bytes": 3072, "usable_refer_bytes": 1536}),
         );
         assert_eq!((d.used_bytes, d.avail_bytes), (2048.0, 3072.0));
-        assert_eq!(d.refer, "1.5 KB");
+        assert_eq!(d.refer, "1.5 KiB");
     }
 
     #[test]
@@ -830,8 +835,8 @@ mod tests {
         let d = map_dataset(
             &json!({"name": "tank/a", "used": "1024", "avail": "2048", "refer": 0, "mountpoint": "/tank/a", "readonly": "on"}),
         );
-        assert_eq!(d.used, "1 KB");
-        assert_eq!(d.avail, "2 KB");
+        assert_eq!(d.used, "1 KiB");
+        assert_eq!(d.avail, "2 KiB");
         assert_eq!(d.refer, "0 B");
         assert_eq!(d.compression, "lz4");
         assert_eq!(d.dedup, "off");

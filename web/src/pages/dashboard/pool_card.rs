@@ -386,7 +386,7 @@ pub(super) fn PoolCard(
                     view! {
                         <span>
                             <span style="font-family: var(--font-mono); font-weight: 600;">
-                                {format!("+{}/day", format_bytes(f.rate_gb_day * 1_073_741_824.0))}
+                                {format!("+{}/day", format_bytes(f.rate_gb_day * pool.with(|p| p.capacity_factor()) * 1_073_741_824.0))}
                             </span>
                         </span>
                         {days_until_full.map(|d| view! {

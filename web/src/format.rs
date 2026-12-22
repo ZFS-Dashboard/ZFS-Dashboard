@@ -5,12 +5,19 @@
 //! unit-tested natively with `cargo test`.
 
 use regex_lite::Regex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::LazyLock;
 
-const BYTE_UNITS: [&str; 9] = ["B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"];
-const SPEED_UNITS: [&str; 9] = [
-    "B/s", "KB/s", "MB/s", "GB/s", "TB/s", "PB/s", "EB/s", "ZB/s", "YB/s",
-];
+const BINARY_UNITS: [&str; 9] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB", "ZiB", "YiB"];
+const DECIMAL_UNITS: [&str; 9] = ["B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"];
+
+/// Whether sizes are shown in powers of 1000 (TB) instead of 1024 (TiB).
+static DECIMAL: AtomicBool = AtomicBool::new(false);
+
+/// Selects the unit system of all following `format_*` calls.
+pub fn set_decimal_units(decimal: bool) {
+    DECIMAL.store(decimal, Ordering::Relaxed);
+}
 
 /// Equivalent of JavaScript's `parseFloat(x.toFixed(decimals))` rendered back
 /// to a string: rounds to `decimals` places and strips trailing zeros.
@@ -82,15 +89,19 @@ pub fn to_fixed(x: f64, decimals: usize) -> String {
     out
 }
 
-fn scaled(n: f64, decimals: usize, units: &[&str; 9]) -> String {
-    let k = 1024f64;
-    let i = (n.ln() / k.ln()).floor().max(0.0) as usize;
-    let i = i.min(units.len() - 1);
-    format!(
-        "{} {}",
-        fixed_trim(n / k.powi(i as i32), decimals),
-        units[i]
-    )
+fn scaled(n: f64, decimals: usize, decimal_units: bool) -> String {
+    let (k, units) = if decimal_units {
+        (1000f64, &DECIMAL_UNITS)
+    } else {
+        (1024f64, &BINARY_UNITS)
+    };
+    let mut i = 0;
+    let mut value = n;
+    while value >= k && i < units.len() - 1 {
+        value /= k;
+        i += 1;
+    }
+    format!("{} {}", fixed_trim(value, decimals), units[i])
 }
 
 /// `formatBytes(bytes, decimals = 2)` from the old `api.ts`.
@@ -102,7 +113,7 @@ pub fn format_bytes_dec(bytes: f64, decimals: usize) -> String {
     if bytes == 0.0 || bytes.is_nan() || bytes < 0.0 {
         return "0 B".into();
     }
-    scaled(bytes, decimals, &BYTE_UNITS)
+    scaled(bytes, decimals, DECIMAL.load(Ordering::Relaxed))
 }
 
 /// `formatSpeed(bytesPerSec, decimals = 2)` from the old `api.ts`.
@@ -114,7 +125,8 @@ pub fn format_speed_dec(bytes_per_sec: f64, decimals: usize) -> String {
     if bytes_per_sec.is_nan() || bytes_per_sec <= 0.0 {
         return "0 B/s".into();
     }
-    scaled(bytes_per_sec, decimals, &SPEED_UNITS)
+    let size = scaled(bytes_per_sec, decimals, DECIMAL.load(Ordering::Relaxed));
+    format!("{size}/s")
 }
 
 static HISTORY_TS: LazyLock<Regex> =
@@ -311,25 +323,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unit_systems() {
+        // A 28 TB disk, as sold and as ZFS reports it.
+        assert_eq!(scaled(28e12, 2, true), "28 TB");
+        assert_eq!(scaled(28e12, 2, false), "25.47 TiB");
+        assert_eq!(scaled(1000.0, 2, true), "1 KB");
+        assert_eq!(scaled(1000.0, 2, false), "1000 B");
+        assert_eq!(scaled(1024f64.powi(4), 2, false), "1 TiB");
+        assert_eq!(scaled(1e15, 2, true), "1 PB");
+    }
+
+    #[test]
     fn bytes_formatting_matches_js() {
         assert_eq!(format_bytes(0.0), "0 B");
         assert_eq!(format_bytes(f64::NAN), "0 B");
         assert_eq!(format_bytes(512.0), "512 B");
-        assert_eq!(format_bytes(1024.0), "1 KB");
-        assert_eq!(format_bytes(1536.0), "1.5 KB");
-        assert_eq!(format_bytes(1_073_741_824.0), "1 GB");
-        assert_eq!(format_bytes(1_234_567_890.0), "1.15 GB");
-        assert_eq!(format_bytes(13_634_437_201_920.0), "12.4 TB");
-        assert_eq!(format_bytes_dec(1_234_567_890.0, 0), "1 GB");
-        assert_eq!(format_bytes_dec(1_610_612_736.0, 1), "1.5 GB");
+        assert_eq!(format_bytes(1024.0), "1 KiB");
+        assert_eq!(format_bytes(1536.0), "1.5 KiB");
+        assert_eq!(format_bytes(1_073_741_824.0), "1 GiB");
+        assert_eq!(format_bytes(1_234_567_890.0), "1.15 GiB");
+        assert_eq!(format_bytes(13_634_437_201_920.0), "12.4 TiB");
+        assert_eq!(format_bytes_dec(1_234_567_890.0, 0), "1 GiB");
+        assert_eq!(format_bytes_dec(1_610_612_736.0, 1), "1.5 GiB");
     }
 
     #[test]
     fn speed_formatting_matches_js() {
         assert_eq!(format_speed(0.0), "0 B/s");
         assert_eq!(format_speed(-5.0), "0 B/s");
-        assert_eq!(format_speed(1_048_576.0), "1 MB/s");
-        assert_eq!(format_speed(125.5 * 1_048_576.0), "125.5 MB/s");
+        assert_eq!(format_speed(1_048_576.0), "1 MiB/s");
+        assert_eq!(format_speed(125.5 * 1_048_576.0), "125.5 MiB/s");
     }
 
     #[test]
