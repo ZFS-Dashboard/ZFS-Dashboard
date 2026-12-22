@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1](https://github.com/ZFS-Dashboard/ZFS-Dashboard/compare/v1.1.0...v1.1.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* show real capacity for expanded RAIDZ pools, add TiB/TB switch ([864e930](https://github.com/ZFS-Dashboard/ZFS-Dashboard/commit/864e93032e518b04a4916f39193a3519f05924a6))
+* show real capacity for pools with expanded RAIDZ vdevs ([e4ab8b2](https://github.com/ZFS-Dashboard/ZFS-Dashboard/commit/e4ab8b234cbe37f0ffa4ba95d901f4d6ffc31c0b))
+
 ## [1.1.0](https://github.com/ZFS-Dashboard/ZFS-Dashboard/compare/v1.0.0...v1.1.0) (2026-12-06)
 
 
