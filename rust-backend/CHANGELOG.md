@@ -4,13 +4,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.1.1](https://github.com/ZFS-Dashboard/ZFS-Dashboard/compare/v1.1.0...v1.1.1) (2026-12-22)
+## [1.2.0](https://github.com/ZFS-Dashboard/ZFS-Dashboard/compare/v1.1.0...v1.2.0) (2026-12-22)
+
+
+### Features
+
+* **web:** TiB/TB switch in the top bar with a short explanation; the choice is stored in the browser ([8c064bb](https://github.com/ZFS-Dashboard/ZFS-Dashboard/commit/8c064bb6096dbbe1348b9c3170c9b217a7234e18))
+* sizes calculated in powers of 1024 are now labelled TiB, GiB, ... instead of TB, GB, ...; the numbers stay the same ([8c064bb](https://github.com/ZFS-Dashboard/ZFS-Dashboard/commit/8c064bb6096dbbe1348b9c3170c9b217a7234e18))
 
 
 ### Bug Fixes
 
-* show real capacity for expanded RAIDZ pools, add TiB/TB switch ([864e930](https://github.com/ZFS-Dashboard/ZFS-Dashboard/commit/864e93032e518b04a4916f39193a3519f05924a6))
-* show real capacity for pools with expanded RAIDZ vdevs ([e4ab8b2](https://github.com/ZFS-Dashboard/ZFS-Dashboard/commit/e4ab8b234cbe37f0ffa4ba95d901f4d6ffc31c0b))
+* show the real total, used and free space of pools with expanded RAIDZ vdevs, calculated per dataset; the original ZFS values are in the tooltip ([e4ab8b2](https://github.com/ZFS-Dashboard/ZFS-Dashboard/commit/e4ab8b234cbe37f0ffa4ba95d901f4d6ffc31c0b))
+* growth rate and fill forecast match the corrected free space ([8c064bb](https://github.com/ZFS-Dashboard/ZFS-Dashboard/commit/8c064bb6096dbbe1348b9c3170c9b217a7234e18))
+
+
+### Notes
+
+* the capacity correction needs OpenZFS 2.3 or newer on the host; pools that were never expanded keep their values
+* the API adds `usable_*` fields to `/pools` and `/datasets`; existing fields are unchanged
 
 ## [1.1.0](https://github.com/ZFS-Dashboard/ZFS-Dashboard/compare/v1.0.0...v1.1.0) (2026-12-06)
 
